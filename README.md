@@ -1,61 +1,75 @@
 # pysbe
 
-`pysbe` is a Python implementation of Simple Binary Encoding (SBE) focused on:
+`pysbe` is a Python implementation of Simple Binary Encoding (SBE) with:
+- generated flyweight codecs,
+- high-performance buffer access,
+- NumPy-friendly fixed-array handling.
 
-- idiomatic Python APIs,
-- high performance via flyweight access patterns,
-- strong NumPy interoperability.
-
-This repository currently contains **Phase 0-7 foundations**:
-
-- package structure,
-- CLI entry points,
-- parser + validation model,
-- IR model, generator, and traversal helpers,
-- runtime buffer/primitive/flyweight foundations with NumPy zero-copy adapters,
-- IR-driven Python code emission including groups, nested groups, var-data, and version gating,
-- Java cross-language interop workflow and fixture parity integration test,
-- benchmark harness with baseline regression guardrails,
-- fixture management utilities,
-- lint/test/type-check tooling.
+Codecs are generated from an SBE XML schema and operate directly on byte buffers.
 
 ## Development Setup
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -U pip
+python -m pip install -U pip setuptools wheel
 python -m pip install -e .[dev]
 ```
 
-## Commands
+## Quick Start
 
 ```bash
-# run tests
-python -m pytest
-
-# lint
-python -m ruff check .
-
-# type-check
-python -m mypy src
-
-# cli help
-python -m pysbe --help
-
-# run benchmarks
-python benchmarks/run_benchmarks.py
-python scripts/check_perf_regression.py \
-  --baseline benchmarks/results/baseline.json \
-  --current benchmarks/results/latest.json \
-  --max-regression-factor 1.35
+# 1) Generate codecs from a schema
+python -m pysbe generate tests/fixtures/schemas/java-interop.xml -o generated/
 ```
 
-## CLI (Phase 0)
+```python
+# 2) Encode/decode with generated classes
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
+
+from pysbe.generate import generate
+
+artifact = generate(
+    schema_path=Path("tests/fixtures/schemas/java-interop.xml"),
+    output_dir=Path("generated"),
+)
+
+spec = spec_from_file_location("Interop", artifact.output_path)
+module = module_from_spec(spec)
+assert spec is not None and spec.loader is not None
+spec.loader.exec_module(module)
+
+buffer = bytearray(128)
+enc = module.InteropMessageEncoder.wrap_and_apply_header(buffer, 0)
+enc.seqNum_set(1001)
+enc.qty_set(25)
+enc.price_set(-42)
+
+dec = module.InteropMessageDecoder.wrap(buffer, 0)
+assert dec.seqNum() == 1001
+assert dec.qty() == 25
+assert dec.price() == -42
+```
+
+## Optional Ergonomic Field Properties
 
 ```bash
+# Generate codecs with property-style aliases
+python -m pysbe generate tests/fixtures/schemas/java-interop.xml -o generated/ --pythonic-properties
+```
+
+With `--pythonic-properties`, generated codecs include `codec.fields.<name>` for scalar fixed fields:
+- decoder read: `dec.fields.seqNum`
+- encoder write: `enc.fields.seqNum = 1001`
+
+The canonical API remains method-based (`field()` / `field_set(...)`) for stable, explicit hot-path usage.
+
+## CLI
+
+```bash
+python -m pysbe --help
 python -m pysbe generate schema.xml -o generated/
-python -m pysbe generate schema.xml -o generated/ --pythonic-properties
 python -m pysbe generate-ir schema.xml
 python -m pysbe fixtures init
 python -m pysbe fixtures list
@@ -63,6 +77,15 @@ python -m pysbe fixtures import-schema path/to/schema.xml
 python -m pysbe fixtures import-java path/to/fixture.bin
 ```
 
-`--pythonic-properties` adds an opt-in facade for scalar fields:
-- read via `codec.fields.fieldName`
-- write via `codec.fields.fieldName = value` (encoder, non-constant fields only)
+## Development Commands
+
+```bash
+python -m pytest
+python -m ruff check .
+python -m mypy src
+python benchmarks/run_benchmarks.py
+python scripts/check_perf_regression.py \
+  --baseline benchmarks/results/baseline.json \
+  --current benchmarks/results/latest.json \
+  --max-regression-factor 1.35
+```
