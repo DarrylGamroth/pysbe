@@ -55,9 +55,14 @@ python scripts/check_perf_regression.py \
 
 ```bash
 python -m pysbe generate schema.xml -o generated/
+python -m pysbe generate schema.xml -o generated/ --pythonic-properties
 python -m pysbe generate-ir schema.xml
 python -m pysbe fixtures init
 python -m pysbe fixtures list
 python -m pysbe fixtures import-schema path/to/schema.xml
 python -m pysbe fixtures import-java path/to/fixture.bin
 ```
+
+`--pythonic-properties` adds an opt-in facade for scalar fields:
+- read via `codec.fields.fieldName`
+- write via `codec.fields.fieldName = value` (encoder, non-constant fields only)

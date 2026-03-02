@@ -208,6 +208,24 @@ Exit criteria:
 - Performance report checked in.
 - CI guardrails for benchmark regressions and copy/allocation regressions.
 
+## Phase 9: Pythonic Property Facade (Opt-In Ergonomics)
+- Add generation option `pythonic_properties` (`generate(...)` + CLI `--pythonic-properties`).
+- Keep canonical API stable (`field()`, `field_set(...)`) and emit a non-breaking facade:
+  - `codec.fields.<name>` getter for scalar fixed fields.
+  - `codec.fields.<name> = value` setter on encoders for writable (non-constant) scalar fixed fields.
+- Restrict facade scope to scalar fixed fields (primitive/enum/set, length 1).
+- Exclude groups, var-data, and fixed arrays from property assignment semantics in v1.
+- Add generation-time collision checks for reserved names (`fields`, `_fields`).
+- Add tests for parity between method and facade paths, read-only constants, and collision rejection.
+- Document the ergonomics/performance split:
+  - methods are perf/stability-first.
+  - `fields` facade is convenience-first and opt-in.
+
+Exit criteria:
+- Property facade is disabled by default and fully backward compatible.
+- Opt-in generated codecs pass correctness tests with both method and facade usage.
+- Benchmarks confirm no regression when facade is disabled.
+
 ## Testing Matrix
 
 ### Correctness

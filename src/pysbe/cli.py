@@ -22,6 +22,7 @@ def _cmd_generate(args: argparse.Namespace) -> int:
         schema_path=args.schema,
         output_dir=args.output_dir,
         module_name=args.module_name,
+        pythonic_properties=args.pythonic_properties,
         overwrite=args.overwrite,
     )
     print(artifact.output_path)
@@ -83,6 +84,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--overwrite",
         action="store_true",
         help="Overwrite existing outputs",
+    )
+    generate_parser.add_argument(
+        "--pythonic-properties",
+        action="store_true",
+        help="Generate optional fields property facade (codec.fields.<name>)",
     )
     generate_parser.set_defaults(func=_cmd_generate)
 

@@ -80,6 +80,14 @@ class ContainerLayout:
     block_length: int
 
 
+@dataclass(frozen=True)
+class PropertySpec:
+    """Property facade metadata for generated codec classes."""
+
+    name: str
+    writable: bool
+
+
 def _method_name(name: str) -> str:
     return sanitize_identifier(name)
 
@@ -198,6 +206,66 @@ def _field_meta(schema: SchemaDef, field: FieldDef, type_def: TypeDef) -> FieldM
         null_value=field.null_value or type_def.null_value,
         min_value=field.min_value or type_def.min_value,
         max_value=field.max_value or type_def.max_value,
+    )
+
+
+def _property_spec_for_field(
+    schema: SchemaDef,
+    field: FieldDef,
+    *,
+    encoder: bool,
+) -> PropertySpec | None:
+    if field.kind != "field" or field.type_name is None:
+        return None
+    resolved = _resolve_type(schema, field.type_name)
+    if resolved.kind not in {"primitive", "enum", "set"} or resolved.length != 1:
+        return None
+    type_def = schema.types_by_name[field.type_name]
+    meta = _field_meta(schema, field, type_def)
+    return PropertySpec(
+        name=_method_name(field.name),
+        writable=encoder and meta.presence != "constant",
+    )
+
+
+def _emit_fields_facade(lines: list[str], specs: list[PropertySpec]) -> None:
+    if not specs:
+        return
+    names = [spec.name for spec in specs]
+    _assert_no_method_collisions(
+        names,
+        class_label="Fields facade",
+        reserved={"__init__", "_owner"},
+    )
+
+    lines.extend(
+        [
+            "    class _Fields:",
+            "        def __init__(self, owner):",
+            "            self._owner = owner",
+            "",
+        ]
+    )
+    for spec in specs:
+        lines.append("        @property")
+        lines.append(f"        def {spec.name}(self):")
+        lines.append(f"            return self._owner.{spec.name}()")
+        lines.append("")
+        if spec.writable:
+            lines.append(f"        @{spec.name}.setter")
+            lines.append(f"        def {spec.name}(self, value):")
+            lines.append(f"            self._owner.{spec.name}_set(value)")
+            lines.append("")
+
+    lines.extend(
+        [
+            "    @property",
+            "    def fields(self):",
+            "        if self._fields is None:",
+            "            self._fields = self._Fields(self)",
+            "        return self._fields",
+            "",
+        ]
     )
 
 
@@ -524,6 +592,7 @@ def _emit_group_codecs(
     prefix: str,
     group_field: FieldDef,
     nested_code: list[str],
+    pythonic_properties: bool,
 ) -> tuple[str, str]:
     if group_field.type_name is None:
         raise ValueError(f"group {group_field.name!r} missing dimension type")
@@ -534,9 +603,18 @@ def _emit_group_codecs(
 
     enc_methods: list[str] = []
     dec_methods: list[str] = []
+    enc_props: list[PropertySpec] = []
+    dec_props: list[PropertySpec] = []
     for field, _ in layout.fixed_fields:
         enc_methods.extend(_field_accessor_method_names(schema, field, encoder=True))
         dec_methods.extend(_field_accessor_method_names(schema, field, encoder=False))
+        if pythonic_properties:
+            enc_prop = _property_spec_for_field(schema, field, encoder=True)
+            dec_prop = _property_spec_for_field(schema, field, encoder=False)
+            if enc_prop is not None:
+                enc_props.append(enc_prop)
+            if dec_prop is not None:
+                dec_props.append(dec_prop)
     for child in group_field.children:
         if child.kind in {"group", "data"}:
             enc_methods.extend(_field_accessor_method_names(schema, child, encoder=True))
@@ -544,12 +622,12 @@ def _emit_group_codecs(
     _assert_no_method_collisions(
         enc_methods,
         class_label=enc_name,
-        reserved={"__init__", "next", "__next__", "__iter__"},
+        reserved={"__init__", "next", "__next__", "__iter__", "fields", "_fields"},
     )
     _assert_no_method_collisions(
         dec_methods,
         class_label=dec_name,
-        reserved={"__init__", "__next__", "__iter__"},
+        reserved={"__init__", "__next__", "__iter__", "fields", "_fields"},
     )
 
     # Nested group classes first.
@@ -560,6 +638,7 @@ def _emit_group_codecs(
                 prefix=f"{prefix}{class_name(group_field.name)}",
                 group_field=child,
                 nested_code=nested_code,
+                pythonic_properties=pythonic_properties,
             )
             nested_code.extend([child_enc, "", child_dec, ""])
 
@@ -573,6 +652,7 @@ def _emit_group_codecs(
         "        self.index = 0",
         "        self.entry_offset = 0",
         "        self.acting_version = acting_version",
+        "        self._fields = None",
         "",
         "    def next(self):",
         "        if self.index >= self.count:",
@@ -587,6 +667,8 @@ def _emit_group_codecs(
         "        return self",
         "",
     ]
+    if pythonic_properties:
+        _emit_fields_facade(enc_lines, enc_props)
 
     for field, offset in layout.fixed_fields:
         _emit_field_accessor(
@@ -651,6 +733,7 @@ def _emit_group_codecs(
         "        self.index = 0",
         "        self.entry_offset = 0",
         "        self.acting_version = acting_version",
+        "        self._fields = None",
         "",
         "    def __next__(self):",
         "        if self.index >= self.count:",
@@ -664,6 +747,8 @@ def _emit_group_codecs(
         "        return self",
         "",
     ]
+    if pythonic_properties:
+        _emit_fields_facade(dec_lines, dec_props)
 
     for field, offset in layout.fixed_fields:
         _emit_field_accessor(
@@ -718,10 +803,17 @@ def _emit_group_codecs(
     return "\n".join(enc_lines), "\n".join(dec_lines)
 
 
-def _emit_composite_codec(schema: SchemaDef, type_def: TypeDef, *, encoder: bool) -> str:
+def _emit_composite_codec(
+    schema: SchemaDef,
+    type_def: TypeDef,
+    *,
+    encoder: bool,
+    pythonic_properties: bool,
+) -> str:
     suffix = "Encoder" if encoder else "Decoder"
     class_label = f"{class_name(type_def.name)}{suffix}"
     method_names: list[str] = []
+    prop_specs: list[PropertySpec] = []
     for member_name, type_name, _, _ in _composite_member_layout(schema, type_def):
         field = FieldDef(name=member_name, id=-1, kind="field", type_name=type_name)
         resolved = _resolve_type(schema, type_name)
@@ -736,7 +828,15 @@ def _emit_composite_codec(schema: SchemaDef, type_def: TypeDef, *, encoder: bool
                 method_names.append(f"{method}_as_str")
         else:
             method_names.extend(_field_accessor_method_names(schema, field, encoder=encoder))
-    _assert_no_method_collisions(method_names, class_label=class_label, reserved={"__init__"})
+            if pythonic_properties:
+                prop = _property_spec_for_field(schema, field, encoder=encoder)
+                if prop is not None:
+                    prop_specs.append(prop)
+    _assert_no_method_collisions(
+        method_names,
+        class_label=class_label,
+        reserved={"__init__", "fields", "_fields"},
+    )
 
     lines = [
         f"class {class_label}:",
@@ -744,8 +844,11 @@ def _emit_composite_codec(schema: SchemaDef, type_def: TypeDef, *, encoder: bool
         f"        self.buffer = to_memoryview(buffer, writable={str(encoder)})",
         "        self.offset = offset",
         "        self.acting_version = acting_version",
+        "        self._fields = None",
         "",
     ]
+    if pythonic_properties:
+        _emit_fields_facade(lines, prop_specs)
     for name, type_name, member_len, member_offset in _composite_member_layout(schema, type_def):
         field = FieldDef(name=name, id=-1, kind="field", type_name=type_name)
         resolved = _resolve_type(schema, type_name)
@@ -780,17 +883,23 @@ def _emit_message_codec(
     encoder: bool,
     header_size: int,
     nested_code: list[str],
+    pythonic_properties: bool,
 ) -> str:
     suffix = "Encoder" if encoder else "Decoder"
     class_label = f"{class_name(message.name)}{suffix}"
     layout = _container_layout(schema, message.fields)
     method_names: list[str] = []
+    prop_specs: list[PropertySpec] = []
     for field, _ in layout.fixed_fields:
         method_names.extend(_field_accessor_method_names(schema, field, encoder=encoder))
+        if pythonic_properties:
+            prop = _property_spec_for_field(schema, field, encoder=encoder)
+            if prop is not None:
+                prop_specs.append(prop)
     for field in message.fields:
         if field.kind in {"group", "data"}:
             method_names.extend(_field_accessor_method_names(schema, field, encoder=encoder))
-    reserved = {"__init__", "rewind"}
+    reserved = {"__init__", "rewind", "fields", "_fields"}
     if encoder:
         reserved.update({"wrap_and_apply_header"})
     else:
@@ -857,6 +966,7 @@ def _emit_message_codec(
             "        self.acting_block_length = int(acting_block_length)",
             "        self.acting_version = int(acting_version)",
             "        self.position_ptr = PositionPointer(offset + self.acting_block_length)",
+            "        self._fields = None",
             "",
             "    def rewind(self):",
             "        self.position_ptr.set(self.offset + self.acting_block_length)",
@@ -864,6 +974,8 @@ def _emit_message_codec(
             "",
         ]
     )
+    if pythonic_properties:
+        _emit_fields_facade(lines, prop_specs)
 
     for field, offset in layout.fixed_fields:
         _emit_field_accessor(
@@ -883,6 +995,7 @@ def _emit_message_codec(
                 prefix=class_name(message.name),
                 group_field=field,
                 nested_code=nested_code,
+                pythonic_properties=pythonic_properties,
             )
             nested_code.extend([enc_group, "", dec_group, ""])
             group_enc_name = _group_class_name(class_name(message.name), field.name, encoder=True)
@@ -949,7 +1062,12 @@ def _emit_message_codec(
     return "\n".join(lines)
 
 
-def emit_module(schema: SchemaDef, module_name: str) -> str:
+def emit_module(
+    schema: SchemaDef,
+    module_name: str,
+    *,
+    pythonic_properties: bool = False,
+) -> str:
     """Emit generated Python module text for a parsed schema."""
 
     header_type = schema.types_by_name[schema.header_type]
@@ -985,14 +1103,42 @@ def emit_module(schema: SchemaDef, module_name: str) -> str:
         if type_def.kind == "composite" and type_def.name != schema.header_type
     ]
 
-    parts.append(_emit_composite_codec(schema, header_type, encoder=True))
+    parts.append(
+        _emit_composite_codec(
+            schema,
+            header_type,
+            encoder=True,
+            pythonic_properties=pythonic_properties,
+        )
+    )
     parts.append("")
-    parts.append(_emit_composite_codec(schema, header_type, encoder=False))
+    parts.append(
+        _emit_composite_codec(
+            schema,
+            header_type,
+            encoder=False,
+            pythonic_properties=pythonic_properties,
+        )
+    )
     parts.append("")
     for composite in sorted(composite_types, key=lambda item: item.name):
-        parts.append(_emit_composite_codec(schema, composite, encoder=True))
+        parts.append(
+            _emit_composite_codec(
+                schema,
+                composite,
+                encoder=True,
+                pythonic_properties=pythonic_properties,
+            )
+        )
         parts.append("")
-        parts.append(_emit_composite_codec(schema, composite, encoder=False))
+        parts.append(
+            _emit_composite_codec(
+                schema,
+                composite,
+                encoder=False,
+                pythonic_properties=pythonic_properties,
+            )
+        )
         parts.append("")
 
     nested_group_code: list[str] = []
@@ -1004,6 +1150,7 @@ def emit_module(schema: SchemaDef, module_name: str) -> str:
                 encoder=True,
                 header_size=header_size,
                 nested_code=nested_group_code,
+                pythonic_properties=pythonic_properties,
             )
         )
         parts.append("")
@@ -1014,6 +1161,7 @@ def emit_module(schema: SchemaDef, module_name: str) -> str:
                 encoder=False,
                 header_size=header_size,
                 nested_code=nested_group_code,
+                pythonic_properties=pythonic_properties,
             )
         )
         parts.append("")

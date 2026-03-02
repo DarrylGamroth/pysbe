@@ -47,6 +47,20 @@ def test_cli_generate(tmp_path: Path) -> None:
     assert (output_dir / "Baseline.py").is_file()
 
 
+def test_cli_generate_with_pythonic_properties(tmp_path: Path) -> None:
+    schema = tmp_path / "schema.xml"
+    _write_schema(schema)
+    output_dir = tmp_path / "generated"
+
+    exit_code = main(
+        ["generate", str(schema), "-o", str(output_dir), "--pythonic-properties"]
+    )
+
+    assert exit_code == 0
+    generated = (output_dir / "Baseline.py").read_text(encoding="utf-8")
+    assert "def fields(self):" in generated
+
+
 def test_cli_generate_ir_to_file(tmp_path: Path) -> None:
     schema = tmp_path / "schema.xml"
     _write_schema(schema)

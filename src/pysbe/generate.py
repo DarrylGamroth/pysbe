@@ -42,6 +42,7 @@ def generate(
     schema_path: str | Path,
     output_dir: str | Path,
     module_name: str | None = None,
+    pythonic_properties: bool = False,
     validate: bool = True,
     warnings_fatal: bool = False,
     suppress_warnings: bool = False,
@@ -65,6 +66,7 @@ def generate(
         schema_def,
         output_dir=output_dir,
         module_name=resolved_module_name,
+        pythonic_properties=pythonic_properties,
         overwrite=overwrite,
     )
 

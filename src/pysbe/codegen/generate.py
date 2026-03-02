@@ -22,6 +22,7 @@ def generate_from_schema(
     *,
     output_dir: str | Path,
     module_name: str | None = None,
+    pythonic_properties: bool = False,
     overwrite: bool = False,
 ) -> tuple[str, Path, str]:
     """Generate Python codec module text and write it to disk."""
@@ -38,6 +39,6 @@ def generate_from_schema(
             f"Output file already exists: {output_path}. Pass overwrite=True to replace it."
         )
 
-    code = emit_module(schema, resolved_name)
+    code = emit_module(schema, resolved_name, pythonic_properties=pythonic_properties)
     output_path.write_text(code, encoding="utf-8")
     return resolved_name, output_path, code
