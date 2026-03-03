@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from typing import Any
 
@@ -11,9 +12,10 @@ import numpy.typing as npt
 from pysbe.runtime.errors import BufferBoundsError, BufferTypeError
 
 BufferLike = bytearray | bytes | memoryview | npt.NDArray[np.generic]
+BOUNDS_CHECKS_ENABLED = os.getenv("PYSBE_BOUNDS_CHECKS", "1") not in {"0", "false", "False"}
 
 
-@dataclass
+@dataclass(slots=True)
 class PositionPointer:
     """Shared position pointer for group/var-data traversal."""
 
@@ -40,7 +42,10 @@ def to_memoryview(buffer: BufferLike, *, writable: bool = False) -> memoryview:
     """Adapt buffer-protocol value to a `memoryview` of bytes."""
 
     if isinstance(buffer, memoryview):
-        view = buffer.cast("B")
+        if buffer.ndim == 1 and buffer.itemsize == 1 and buffer.format == "B":
+            view = buffer
+        else:
+            view = buffer.cast("B")
     elif isinstance(buffer, np.ndarray):
         if not buffer.flags["C_CONTIGUOUS"]:
             raise BufferTypeError("numpy buffer must be C-contiguous")
@@ -59,6 +64,8 @@ def to_memoryview(buffer: BufferLike, *, writable: bool = False) -> memoryview:
 def ensure_capacity(view: memoryview, offset: int, size: int) -> None:
     """Ensure `[offset, offset + size)` lies within `view`."""
 
+    if not BOUNDS_CHECKS_ENABLED:
+        return
     if offset < 0 or size < 0:
         raise BufferBoundsError(f"negative offset/size not allowed: offset={offset}, size={size}")
     if offset + size > len(view):

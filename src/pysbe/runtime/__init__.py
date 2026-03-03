@@ -1,6 +1,7 @@
 """Runtime package exports."""
 
 from pysbe.runtime.buffer import (
+    BOUNDS_CHECKS_ENABLED,
     BufferLike,
     PositionPointer,
     ensure_capacity,
@@ -33,6 +34,7 @@ from pysbe.runtime.vardata import read_vardata, write_vardata
 
 __all__ = [
     "BufferBoundsError",
+    "BOUNDS_CHECKS_ENABLED",
     "BufferLike",
     "BufferTypeError",
     "CompositeFlyweight",

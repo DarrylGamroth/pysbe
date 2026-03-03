@@ -226,6 +226,23 @@ Exit criteria:
 - Opt-in generated codecs pass correctness tests with both method and facade usage.
 - Benchmarks confirm no regression when facade is disabled.
 
+## Phase 10: Runtime and Codegen Performance Optimization
+- Reduce Python call overhead in hot paths by adding memoryview-specialized primitive helpers.
+- Generate direct `struct.Struct`-backed scalar accessors in codec output (pre-bound module-level structs).
+- Avoid repeated `to_memoryview(...)` adaptation once codecs are wrapped; operate on byte-memoryview directly.
+- Make bounds checks configurable for trusted deployments:
+  - default: strict bounds checks enabled.
+  - fast mode: optional reduced per-access checks for throughput.
+- Reduce position-tracking overhead in generated code by minimizing `PositionPointer.get/set/advance` method calls.
+- Cache endian-adjusted NumPy dtypes at module scope to avoid repeated `dtype.newbyteorder(...)`.
+- Keep wire-format behavior unchanged and validate via existing Java cross-language integration tests.
+- Measure and report benchmark deltas against the current baseline JSON.
+
+Exit criteria:
+- No behavioral regressions in unit/integration/interop suites.
+- Observable throughput increase in encode/decode/round-trip scenarios.
+- `group_heavy` and `vardata_heavy` scenarios show reduced ns/op relative to pre-Phase-10 baseline.
+
 ## Testing Matrix
 
 ### Correctness

@@ -49,6 +49,21 @@ NUMPY_DTYPE_LITERAL: dict[str, str] = {
     "double": "np.float64",
 }
 
+STRUCT_CODE: dict[str, str] = {
+    "char": "B",
+    "int8": "b",
+    "uint8": "B",
+    "int16": "h",
+    "uint16": "H",
+    "int32": "i",
+    "uint32": "I",
+    "float": "f",
+    "int64": "q",
+    "uint64": "Q",
+    "double": "d",
+}
+
+
 @dataclass(frozen=True)
 class ResolvedType:
     """Resolved type metadata for code generation."""
@@ -90,6 +105,10 @@ class PropertySpec:
 
 def _method_name(name: str) -> str:
     return sanitize_identifier(name)
+
+
+def _struct_symbol(primitive_type: str) -> str:
+    return f"_STRUCT_{primitive_type.upper()}"
 
 
 def _default_null_literal(primitive_type: str) -> str:
@@ -369,6 +388,8 @@ def _emit_scalar_accessor(
     min_literal = _python_value_literal(meta.min_value, primitive_type)
     max_literal = _python_value_literal(meta.max_value, primitive_type)
     null_literal = _not_present_literal(meta, primitive_type)
+    struct_symbol = _struct_symbol(primitive_type)
+    size = PRIMITIVE_SIZE[primitive_type]
 
     lines.append(f"    def {method}(self):")
     if meta.since_version > 0:
@@ -377,10 +398,9 @@ def _emit_scalar_accessor(
     if meta.presence == "constant" and const_literal is not None:
         lines.append(f"        return {const_literal}")
     else:
-        lines.append(
-            "        return read_primitive("
-            f"self.buffer, {offset_expr}, {primitive_type!r}, byte_order=BYTE_ORDER)"
-        )
+        lines.append("        if BOUNDS_CHECKS_ENABLED:")
+        lines.append(f"            ensure_capacity(self.buffer, {offset_expr}, {size})")
+        lines.append(f"        return {struct_symbol}.unpack_from(self.buffer, {offset_expr})[0]")
     lines.append("")
 
     if meta.presence == "optional":
@@ -416,10 +436,9 @@ def _emit_scalar_accessor(
     if max_literal is not None:
         lines.append(f"        if value > {max_literal}:")
         lines.append("            raise ValueError('value above maxValue')")
-    lines.append(
-        "        write_primitive("
-        f"self.buffer, {offset_expr}, {primitive_type!r}, value, byte_order=BYTE_ORDER)"
-    )
+    lines.append("        if BOUNDS_CHECKS_ENABLED:")
+    lines.append(f"            ensure_capacity(self.buffer, {offset_expr}, {size})")
+    lines.append(f"        {struct_symbol}.pack_into(self.buffer, {offset_expr}, value)")
     lines.append("")
 
 
@@ -554,10 +573,10 @@ def _emit_data_accessor(
         lines.append("        payload = data.encode('utf-8') if isinstance(data, str) else data")
         lines.append(
             "        next_pos = write_vardata("
-            f"self.buffer, self.position_ptr.get(), payload, length_type={length_type!r}, "
+            f"self.buffer, self.position_ptr.value, payload, length_type={length_type!r}, "
             "byte_order=BYTE_ORDER)"
         )
-        lines.append("        self.position_ptr.set(next_pos)")
+        lines.append("        self.position_ptr.value = next_pos")
         lines.append("")
         return
 
@@ -567,10 +586,10 @@ def _emit_data_accessor(
         lines.append("            return memoryview(b'')")
     lines.append(
         "        data, next_pos = read_vardata("
-        f"self.buffer, self.position_ptr.get(), length_type={length_type!r}, "
+        f"self.buffer, self.position_ptr.value, length_type={length_type!r}, "
         "byte_order=BYTE_ORDER)"
     )
-    lines.append("        self.position_ptr.set(next_pos)")
+    lines.append("        self.position_ptr.value = next_pos")
     lines.append("        return data")
     lines.append("")
     lines.append(f"    def {method}_as_str(self):")
@@ -657,8 +676,8 @@ def _emit_group_codecs(
         "    def next(self):",
         "        if self.index >= self.count:",
         "            raise StopIteration('group cursor exhausted')",
-        "        self.entry_offset = self.position_ptr.get()",
-        "        self.position_ptr.advance(self.BLOCK_LENGTH)",
+        "        self.entry_offset = self.position_ptr.value",
+        "        self.position_ptr.value += self.BLOCK_LENGTH",
         "        self.index += 1",
         "        return self",
         "",
@@ -700,7 +719,7 @@ def _emit_group_codecs(
                 enc_lines.append(
                     "            raise ValueError('field not present in acting version')"
                 )
-            enc_lines.append("        position = self.position_ptr.get()")
+            enc_lines.append("        position = self.position_ptr.value")
             enc_lines.append(
                 "        write_primitive("
                 f"self.buffer, position, {child_block_type!r}, {child_layout.block_length}, "
@@ -711,7 +730,7 @@ def _emit_group_codecs(
                 f"self.buffer, position + {PRIMITIVE_SIZE[child_block_type]}, "
                 f"{child_count_type!r}, count, byte_order=BYTE_ORDER)"
             )
-            enc_lines.append(f"        self.position_ptr.set(position + {child_dim_size})")
+            enc_lines.append(f"        self.position_ptr.value = position + {child_dim_size}")
             enc_lines.append(
                 f"        return {child_enc_name}("
                 "self.buffer, self.position_ptr, count, self.acting_version)"
@@ -738,8 +757,8 @@ def _emit_group_codecs(
         "    def __next__(self):",
         "        if self.index >= self.count:",
         "            raise StopIteration",
-        "        self.entry_offset = self.position_ptr.get()",
-        "        self.position_ptr.advance(self.block_length)",
+        "        self.entry_offset = self.position_ptr.value",
+        "        self.position_ptr.value += self.block_length",
         "        self.index += 1",
         "        return self",
         "",
@@ -781,7 +800,7 @@ def _emit_group_codecs(
                     f"            return {child_dec_name}(self.buffer, self.position_ptr, 0, "
                     f"{child_layout.block_length}, self.acting_version)"
                 )
-            dec_lines.append("        position = self.position_ptr.get()")
+            dec_lines.append("        position = self.position_ptr.value")
             dec_lines.append(
                 "        block_length = read_primitive("
                 f"self.buffer, position, {child_block_type!r}, byte_order=BYTE_ORDER)"
@@ -791,7 +810,7 @@ def _emit_group_codecs(
                 f"self.buffer, position + {PRIMITIVE_SIZE[child_block_type]}, "
                 f"{child_count_type!r}, byte_order=BYTE_ORDER)"
             )
-            dec_lines.append(f"        self.position_ptr.set(position + {child_dim_size})")
+            dec_lines.append(f"        self.position_ptr.value = position + {child_dim_size}")
             dec_lines.append(
                 f"        return {child_dec_name}("
                 "self.buffer, self.position_ptr, count, block_length, self.acting_version)"
@@ -969,8 +988,8 @@ def _emit_message_codec(
             "        self._fields = None",
             "",
             "    def rewind(self):",
-            "        self.position_ptr.set(self.offset + self.acting_block_length)",
-            "        return self.position_ptr.get()",
+            "        self.position_ptr.value = self.offset + self.acting_block_length",
+            "        return self.position_ptr.value",
             "",
         ]
     )
@@ -1015,7 +1034,7 @@ def _emit_message_codec(
                     lines.append(
                         "            raise ValueError('field not present in acting version')"
                     )
-                lines.append("        position = self.position_ptr.get()")
+                lines.append("        position = self.position_ptr.value")
                 lines.append(
                     "        write_primitive("
                     f"self.buffer, position, {dim_block_type!r}, {child_layout.block_length}, "
@@ -1026,7 +1045,7 @@ def _emit_message_codec(
                     f"self.buffer, position + {PRIMITIVE_SIZE[dim_block_type]}, "
                     f"{dim_count_type!r}, count, byte_order=BYTE_ORDER)"
                 )
-                lines.append(f"        self.position_ptr.set(position + {dim_size})")
+                lines.append(f"        self.position_ptr.value = position + {dim_size}")
                 lines.append(
                     f"        return {group_enc_name}("
                     "self.buffer, self.position_ptr, count, self.acting_version)"
@@ -1040,7 +1059,7 @@ def _emit_message_codec(
                         f"            return {group_dec_name}(self.buffer, self.position_ptr, 0, "
                         f"{child_layout.block_length}, self.acting_version)"
                     )
-                lines.append("        position = self.position_ptr.get()")
+                lines.append("        position = self.position_ptr.value")
                 lines.append(
                     "        block_length = read_primitive("
                     f"self.buffer, position, {dim_block_type!r}, byte_order=BYTE_ORDER)"
@@ -1050,7 +1069,7 @@ def _emit_message_codec(
                     f"self.buffer, position + {PRIMITIVE_SIZE[dim_block_type]}, "
                     f"{dim_count_type!r}, byte_order=BYTE_ORDER)"
                 )
-                lines.append(f"        self.position_ptr.set(position + {dim_size})")
+                lines.append(f"        self.position_ptr.value = position + {dim_size}")
                 lines.append(
                     f"        return {group_dec_name}("
                     "self.buffer, self.position_ptr, count, block_length, self.acting_version)"
@@ -1077,10 +1096,14 @@ def emit_module(
         "",
         "from __future__ import annotations",
         "",
+        "import struct",
+        "",
         "import numpy as np",
         "",
         "from pysbe.runtime import (",
+        "    BOUNDS_CHECKS_ENABLED,",
         "    PositionPointer,",
+        "    ensure_capacity,",
         "    read_primitive,",
         "    read_vardata,",
         "    to_memoryview,",
@@ -1093,9 +1116,16 @@ def emit_module(
         f"SCHEMA_ID = {schema.id}",
         f"SCHEMA_VERSION = {schema.version}",
         f"HEADER_SIZE = {header_size}",
+        "STRUCT_PREFIX = '<' if BYTE_ORDER == 'littleEndian' else '>'",
+    ]
+    for primitive_type, code in STRUCT_CODE.items():
+        parts.append(f"{_struct_symbol(primitive_type)} = struct.Struct(STRUCT_PREFIX + {code!r})")
+    parts.extend(
+        [
         "",
         _emit_enum_and_set_types(schema).rstrip(),
-    ]
+        ]
+    )
 
     composite_types = [
         type_def
