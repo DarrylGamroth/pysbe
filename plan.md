@@ -243,6 +243,23 @@ Exit criteria:
 - Observable throughput increase in encode/decode/round-trip scenarios.
 - `group_heavy` and `vardata_heavy` scenarios show reduced ns/op relative to pre-Phase-10 baseline.
 
+## Phase 11: Group/VarData Fast Paths and Benchmark Instrumentation
+- Inline group dimension read/write in generated codecs using prebound `struct.Struct` objects.
+- Replace dynamic group dimension helper dispatch (`read_primitive`/`write_primitive`) with direct pack/unpack in generated group accessors.
+- Add var-data runtime fast-path APIs (`read_vardata_fast`, `write_vardata_fast`) that accept prebound length struct and size.
+- Generate var-data accessors against fast-path APIs to avoid runtime type/endianness dispatch.
+- Keep strict wire-compatibility semantics and existing version/presence behavior unchanged.
+- Improve benchmark harness fidelity:
+  - explicitly report codegen/import setup time outside timed hot loops.
+  - remove lambda tuple-construction overhead from timed scenarios.
+  - add optional allocation counters (`--measure-allocations`).
+  - add a `branch_heavy` scenario for branch-sensitive workloads.
+
+Exit criteria:
+- Full lint/type/unit/integration suite passes.
+- Benchmark report includes setup timings and the new branch-heavy scenario.
+- Hot-path scenarios improve or remain neutral versus pre-Phase-11 results.
+
 ## Testing Matrix
 
 ### Correctness

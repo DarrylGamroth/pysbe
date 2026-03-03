@@ -566,28 +566,32 @@ def _emit_data_accessor(
     length_type = _var_data_length_type(schema, field.type_name)
 
     if encoder:
+        length_struct = _struct_symbol(length_type)
+        length_size = PRIMITIVE_SIZE[length_type]
         lines.append(f"    def {method}_set(self, data):")
         if meta.since_version > 0:
             lines.append(f"        if self.acting_version < {meta.since_version}:")
             lines.append("            raise ValueError('field not present in acting version')")
         lines.append("        payload = data.encode('utf-8') if isinstance(data, str) else data")
         lines.append(
-            "        next_pos = write_vardata("
-            f"self.buffer, self.position_ptr.value, payload, length_type={length_type!r}, "
-            "byte_order=BYTE_ORDER)"
+            "        next_pos = write_vardata_fast("
+            f"self.buffer, self.position_ptr.value, payload, length_struct={length_struct}, "
+            f"length_size={length_size})"
         )
         lines.append("        self.position_ptr.value = next_pos")
         lines.append("")
         return
 
+    length_struct = _struct_symbol(length_type)
+    length_size = PRIMITIVE_SIZE[length_type]
     lines.append(f"    def {method}(self):")
     if meta.since_version > 0:
         lines.append(f"        if self.acting_version < {meta.since_version}:")
         lines.append("            return memoryview(b'')")
     lines.append(
-        "        data, next_pos = read_vardata("
-        f"self.buffer, self.position_ptr.value, length_type={length_type!r}, "
-        "byte_order=BYTE_ORDER)"
+        "        data, next_pos = read_vardata_fast("
+        f"self.buffer, self.position_ptr.value, length_struct={length_struct}, "
+        f"length_size={length_size})"
     )
     lines.append("        self.position_ptr.value = next_pos")
     lines.append("        return data")
@@ -710,6 +714,8 @@ def _emit_group_codecs(
             child_block_type, child_count_type, _, child_dim_size = _dimension_spec(
                 schema, child.type_name
             )
+            child_block_struct = _struct_symbol(child_block_type)
+            child_count_struct = _struct_symbol(child_count_type)
             child_layout = _container_layout(schema, child.children)
             child_meta = _field_meta(schema, child, schema.types_by_name[child.type_name])
             method = _method_name(child.name)
@@ -720,15 +726,17 @@ def _emit_group_codecs(
                     "            raise ValueError('field not present in acting version')"
                 )
             enc_lines.append("        position = self.position_ptr.value")
+            enc_lines.append("        if BOUNDS_CHECKS_ENABLED:")
             enc_lines.append(
-                "        write_primitive("
-                f"self.buffer, position, {child_block_type!r}, {child_layout.block_length}, "
-                "byte_order=BYTE_ORDER)"
+                f"            ensure_capacity(self.buffer, position, {child_dim_size})"
             )
             enc_lines.append(
-                "        write_primitive("
-                f"self.buffer, position + {PRIMITIVE_SIZE[child_block_type]}, "
-                f"{child_count_type!r}, count, byte_order=BYTE_ORDER)"
+                f"        {child_block_struct}.pack_into(self.buffer, position, "
+                f"{child_layout.block_length})"
+            )
+            enc_lines.append(
+                f"        {child_count_struct}.pack_into("
+                f"self.buffer, position + {PRIMITIVE_SIZE[child_block_type]}, count)"
             )
             enc_lines.append(f"        self.position_ptr.value = position + {child_dim_size}")
             enc_lines.append(
@@ -790,6 +798,8 @@ def _emit_group_codecs(
             child_block_type, child_count_type, _, child_dim_size = _dimension_spec(
                 schema, child.type_name
             )
+            child_block_struct = _struct_symbol(child_block_type)
+            child_count_struct = _struct_symbol(child_count_type)
             child_meta = _field_meta(schema, child, schema.types_by_name[child.type_name])
             child_layout = _container_layout(schema, child.children)
             method = _method_name(child.name)
@@ -801,14 +811,16 @@ def _emit_group_codecs(
                     f"{child_layout.block_length}, self.acting_version)"
                 )
             dec_lines.append("        position = self.position_ptr.value")
+            dec_lines.append("        if BOUNDS_CHECKS_ENABLED:")
             dec_lines.append(
-                "        block_length = read_primitive("
-                f"self.buffer, position, {child_block_type!r}, byte_order=BYTE_ORDER)"
+                f"            ensure_capacity(self.buffer, position, {child_dim_size})"
             )
             dec_lines.append(
-                "        count = read_primitive("
-                f"self.buffer, position + {PRIMITIVE_SIZE[child_block_type]}, "
-                f"{child_count_type!r}, byte_order=BYTE_ORDER)"
+                f"        block_length = {child_block_struct}.unpack_from(self.buffer, position)[0]"
+            )
+            dec_lines.append(
+                f"        count = {child_count_struct}.unpack_from("
+                f"self.buffer, position + {PRIMITIVE_SIZE[child_block_type]})[0]"
             )
             dec_lines.append(f"        self.position_ptr.value = position + {child_dim_size}")
             dec_lines.append(
@@ -1022,6 +1034,8 @@ def _emit_message_codec(
             dim_block_type, dim_count_type, _, dim_size = _dimension_spec(
                 schema, field.type_name or ""
             )
+            dim_block_struct = _struct_symbol(dim_block_type)
+            dim_count_struct = _struct_symbol(dim_count_type)
             child_layout = _container_layout(schema, field.children)
             method = _method_name(field.name)
             if field.type_name is None:
@@ -1035,15 +1049,15 @@ def _emit_message_codec(
                         "            raise ValueError('field not present in acting version')"
                     )
                 lines.append("        position = self.position_ptr.value")
+                lines.append("        if BOUNDS_CHECKS_ENABLED:")
+                lines.append(f"            ensure_capacity(self.buffer, position, {dim_size})")
                 lines.append(
-                    "        write_primitive("
-                    f"self.buffer, position, {dim_block_type!r}, {child_layout.block_length}, "
-                    "byte_order=BYTE_ORDER)"
+                    f"        {dim_block_struct}.pack_into(self.buffer, position, "
+                    f"{child_layout.block_length})"
                 )
                 lines.append(
-                    "        write_primitive("
-                    f"self.buffer, position + {PRIMITIVE_SIZE[dim_block_type]}, "
-                    f"{dim_count_type!r}, count, byte_order=BYTE_ORDER)"
+                    f"        {dim_count_struct}.pack_into("
+                    f"self.buffer, position + {PRIMITIVE_SIZE[dim_block_type]}, count)"
                 )
                 lines.append(f"        self.position_ptr.value = position + {dim_size}")
                 lines.append(
@@ -1060,14 +1074,15 @@ def _emit_message_codec(
                         f"{child_layout.block_length}, self.acting_version)"
                     )
                 lines.append("        position = self.position_ptr.value")
+                lines.append("        if BOUNDS_CHECKS_ENABLED:")
+                lines.append(f"            ensure_capacity(self.buffer, position, {dim_size})")
                 lines.append(
-                    "        block_length = read_primitive("
-                    f"self.buffer, position, {dim_block_type!r}, byte_order=BYTE_ORDER)"
+                    f"        block_length = {dim_block_struct}.unpack_from("
+                    "self.buffer, position)[0]"
                 )
                 lines.append(
-                    "        count = read_primitive("
-                    f"self.buffer, position + {PRIMITIVE_SIZE[dim_block_type]}, "
-                    f"{dim_count_type!r}, byte_order=BYTE_ORDER)"
+                    f"        count = {dim_count_struct}.unpack_from("
+                    f"self.buffer, position + {PRIMITIVE_SIZE[dim_block_type]})[0]"
                 )
                 lines.append(f"        self.position_ptr.value = position + {dim_size}")
                 lines.append(
@@ -1104,12 +1119,10 @@ def emit_module(
         "    BOUNDS_CHECKS_ENABLED,",
         "    PositionPointer,",
         "    ensure_capacity,",
-        "    read_primitive,",
-        "    read_vardata,",
+        "    read_vardata_fast,",
         "    to_memoryview,",
         "    view_primitive_array,",
-        "    write_primitive,",
-        "    write_vardata,",
+        "    write_vardata_fast,",
         ")",
         "",
         f"BYTE_ORDER = {schema.byte_order!r}",

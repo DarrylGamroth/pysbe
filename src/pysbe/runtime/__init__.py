@@ -30,7 +30,12 @@ from pysbe.runtime.primitives import (
     view_primitive_array,
     write_primitive,
 )
-from pysbe.runtime.vardata import read_vardata, write_vardata
+from pysbe.runtime.vardata import (
+    read_vardata,
+    read_vardata_fast,
+    write_vardata,
+    write_vardata_fast,
+)
 
 __all__ = [
     "BufferBoundsError",
@@ -50,6 +55,7 @@ __all__ = [
     "primitive_size",
     "read_primitive",
     "read_vardata",
+    "read_vardata_fast",
     "shares_memory",
     "slice_view",
     "to_memoryview",
@@ -57,4 +63,5 @@ __all__ = [
     "view_primitive_array",
     "write_primitive",
     "write_vardata",
+    "write_vardata_fast",
 ]

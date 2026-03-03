@@ -7,9 +7,12 @@ Microbenchmark harness for generated `pysbe` codecs and runtime paths.
 ```bash
 source .venv/bin/activate
 python benchmarks/run_benchmarks.py
+# Optional: include allocation counters (slower)
+python benchmarks/run_benchmarks.py --measure-allocations
 ```
 
 Writes `benchmarks/results/latest.json`.
+The report includes `setup` timings (generation/import/initial encode) separate from timed scenarios.
 
 ## Regression Check
 

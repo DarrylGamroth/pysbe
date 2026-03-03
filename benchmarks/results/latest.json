@@ -1,41 +1,58 @@
 {
-  "generated_at": "2026-03-03T01:37:41.207493+00:00",
+  "generated_at": "2026-03-03T01:42:19.483201+00:00",
   "machine": {
     "platform": "Linux-6.12.57+deb13-amd64-x86_64-with-glibc2.41",
     "processor": "",
     "python": "3.13.5"
   },
   "results": {
+    "branch_heavy": {
+      "checksum": 0.0,
+      "elapsed_ms": 84.277617,
+      "iterations": 2500.0,
+      "msg_per_sec": 29663.866741747104,
+      "ns_per_op": 33711.0468
+    },
     "decode_only": {
-      "elapsed_ms": 88.866391,
+      "checksum": 0.0,
+      "elapsed_ms": 64.579618,
       "iterations": 7000.0,
-      "msg_per_sec": 78769.93676945877,
-      "ns_per_op": 12695.198714285714
+      "msg_per_sec": 108393.33239784726,
+      "ns_per_op": 9225.659714285714
     },
     "encode_only": {
-      "elapsed_ms": 90.212107,
+      "checksum": 0.0,
+      "elapsed_ms": 80.330208,
       "iterations": 6000.0,
-      "msg_per_sec": 66509.9197827183,
-      "ns_per_op": 15035.351166666667
+      "msg_per_sec": 74691.70252864277,
+      "ns_per_op": 13388.368
     },
     "group_heavy": {
-      "elapsed_ms": 156.368323,
+      "checksum": 0.0,
+      "elapsed_ms": 120.49399,
       "iterations": 2000.0,
-      "msg_per_sec": 12790.314314491945,
-      "ns_per_op": 78184.1615
+      "msg_per_sec": 16598.33822417201,
+      "ns_per_op": 60246.995
     },
     "round_trip": {
-      "elapsed_ms": 135.476848,
+      "checksum": 0.0,
+      "elapsed_ms": 105.490707,
       "iterations": 5000.0,
-      "msg_per_sec": 36906.675006197365,
-      "ns_per_op": 27095.3696
+      "msg_per_sec": 47397.539955818094,
+      "ns_per_op": 21098.1414
     },
     "vardata_heavy": {
-      "elapsed_ms": 66.49521,
+      "checksum": 0.0,
+      "elapsed_ms": 50.546178,
       "iterations": 2500.0,
-      "msg_per_sec": 37596.69305503359,
-      "ns_per_op": 26598.084
+      "msg_per_sec": 49459.72374014114,
+      "ns_per_op": 20218.4712
     }
   },
-  "schema": "benchmarks/schemas/phase7-benchmark.xml"
+  "schema": "benchmarks/schemas/phase7-benchmark.xml",
+  "setup": {
+    "generate_ms": 1.629195,
+    "import_ms": 5.29102,
+    "initial_encode_ms": 0.086612
+  }
 }
