@@ -274,6 +274,17 @@ Exit criteria:
 - Existing API behavior remains unchanged for non-reuse call sites.
 - Full lint/type/tests remain green.
 
+## Phase 13: Java-Style Implicit Wrapper Reuse
+- Update generated `field()` / `group()` / `group_begin(...)` accessors to reuse cached wrapper instances by default.
+- Rewrap/rebind cached wrappers on each accessor call to preserve correctness across buffer/position changes.
+- Keep explicit `*_into(...)` APIs for caller-managed reuse and type-specific reuse objects.
+- Align usage ergonomics with `simple-binary-encoding` generated stubs while preserving Python API compatibility.
+
+Exit criteria:
+- Repeated default accessor calls return identity-stable wrapper objects (when rewound appropriately for groups).
+- Existing APIs and tests remain backward compatible.
+- Full lint/type/test suite passes.
+
 ## Testing Matrix
 
 ### Correctness

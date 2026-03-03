@@ -111,6 +111,10 @@ def _struct_symbol(primitive_type: str) -> str:
     return f"_STRUCT_{primitive_type.upper()}"
 
 
+def _cache_attr(method: str) -> str:
+    return f"_cache_{method}"
+
+
 def _default_null_literal(primitive_type: str) -> str:
     return PRIMITIVE_NULL_VALUE[primitive_type]
 
@@ -539,14 +543,21 @@ def _emit_field_accessor(
     if resolved.kind == "composite":
         suffix = "Encoder" if encoder else "Decoder"
         nested_class = f"{class_name(field.type_name)}{suffix}"
+        cache_attr = _cache_attr(method)
         lines.append(f"    def {method}(self):")
         if meta.since_version > 0:
             lines.append(f"        if self.acting_version < {meta.since_version}:")
             lines.append("            return None")
+        lines.append(f"        cached = self.{cache_attr}")
+        lines.append("        if cached is None:")
         lines.append(
-            f"        return {nested_class}("
+            f"            cached = {nested_class}("
             f"self.buffer, {offset_expr}, self.acting_version)"
         )
+        lines.append(f"            self.{cache_attr} = cached")
+        lines.append("        else:")
+        lines.append(f"            cached.reset(self.buffer, {offset_expr}, self.acting_version)")
+        lines.append("        return cached")
         lines.append("")
         lines.append(f"    def {method}_into(self, reuse):")
         if meta.since_version > 0:
@@ -638,9 +649,14 @@ def _emit_group_codecs(
     dec_methods: list[str] = []
     enc_props: list[PropertySpec] = []
     dec_props: list[PropertySpec] = []
+    cache_attrs: list[str] = []
     for field, _ in layout.fixed_fields:
         enc_methods.extend(_field_accessor_method_names(schema, field, encoder=True))
         dec_methods.extend(_field_accessor_method_names(schema, field, encoder=False))
+        if field.type_name is not None:
+            resolved = _resolve_type(schema, field.type_name)
+            if resolved.kind == "composite":
+                cache_attrs.append(_cache_attr(_method_name(field.name)))
         if pythonic_properties:
             enc_prop = _property_spec_for_field(schema, field, encoder=True)
             dec_prop = _property_spec_for_field(schema, field, encoder=False)
@@ -652,6 +668,8 @@ def _emit_group_codecs(
         if child.kind in {"group", "data"}:
             enc_methods.extend(_field_accessor_method_names(schema, child, encoder=True))
             dec_methods.extend(_field_accessor_method_names(schema, child, encoder=False))
+            if child.kind == "group":
+                cache_attrs.append(_cache_attr(_method_name(child.name)))
     _assert_no_method_collisions(
         enc_methods,
         class_label=enc_name,
@@ -686,6 +704,7 @@ def _emit_group_codecs(
         "        self.entry_offset = 0",
         "        self.acting_version = acting_version",
         "        self._fields = None",
+        *[f"        self.{attr} = None" for attr in cache_attrs],
         "",
         "    def reset(self, buffer, position_ptr, count, acting_version=SCHEMA_VERSION):",
         "        self.buffer = to_memoryview(buffer, writable=True)",
@@ -738,6 +757,7 @@ def _emit_group_codecs(
             child_layout = _container_layout(schema, child.children)
             child_meta = _field_meta(schema, child, schema.types_by_name[child.type_name])
             method = _method_name(child.name)
+            cache_attr = _cache_attr(method)
             enc_lines.append(f"    def {method}_begin(self, count):")
             if child_meta.since_version > 0:
                 enc_lines.append(f"        if self.acting_version < {child_meta.since_version}:")
@@ -758,10 +778,19 @@ def _emit_group_codecs(
                 f"self.buffer, position + {PRIMITIVE_SIZE[child_block_type]}, count)"
             )
             enc_lines.append(f"        self.position_ptr.value = position + {child_dim_size}")
+            enc_lines.append(f"        cached = self.{cache_attr}")
+            enc_lines.append("        if cached is None:")
             enc_lines.append(
-                f"        return {child_enc_name}("
+                f"            cached = {child_enc_name}("
                 "self.buffer, self.position_ptr, count, self.acting_version)"
             )
+            enc_lines.append(f"            self.{cache_attr} = cached")
+            enc_lines.append("        else:")
+            enc_lines.append(
+                "            cached.reset("
+                "self.buffer, self.position_ptr, count, self.acting_version)"
+            )
+            enc_lines.append("        return cached")
             enc_lines.append("")
             enc_lines.append(f"    def {method}_begin_into(self, count, reuse):")
             if child_meta.since_version > 0:
@@ -805,6 +834,7 @@ def _emit_group_codecs(
         "        self.entry_offset = 0",
         "        self.acting_version = acting_version",
         "        self._fields = None",
+        *[f"        self.{attr} = None" for attr in cache_attrs],
         "",
         "    def reset(",
         "        self, buffer, position_ptr, count, block_length,",
@@ -860,13 +890,26 @@ def _emit_group_codecs(
             child_meta = _field_meta(schema, child, schema.types_by_name[child.type_name])
             child_layout = _container_layout(schema, child.children)
             method = _method_name(child.name)
+            cache_attr = _cache_attr(method)
             dec_lines.append(f"    def {method}(self):")
             if child_meta.since_version > 0:
                 dec_lines.append(f"        if self.acting_version < {child_meta.since_version}:")
                 dec_lines.append(
-                    f"            return {child_dec_name}(self.buffer, self.position_ptr, 0, "
+                    f"            cached = self.{cache_attr}"
+                )
+                dec_lines.append("            if cached is None:")
+                dec_lines.append(
+                    f"                cached = {child_dec_name}(self.buffer, self.position_ptr, 0, "
                     f"{child_layout.block_length}, self.acting_version)"
                 )
+                dec_lines.append(f"                self.{cache_attr} = cached")
+                dec_lines.append("            else:")
+                dec_lines.append(
+                    "                cached.reset("
+                    f"self.buffer, self.position_ptr, 0, {child_layout.block_length}, "
+                    "self.acting_version)"
+                )
+                dec_lines.append("            return cached")
             dec_lines.append("        position = self.position_ptr.value")
             dec_lines.append("        if BOUNDS_CHECKS_ENABLED:")
             dec_lines.append(
@@ -880,10 +923,19 @@ def _emit_group_codecs(
                 f"self.buffer, position + {PRIMITIVE_SIZE[child_block_type]})[0]"
             )
             dec_lines.append(f"        self.position_ptr.value = position + {child_dim_size}")
+            dec_lines.append(f"        cached = self.{cache_attr}")
+            dec_lines.append("        if cached is None:")
             dec_lines.append(
-                f"        return {child_dec_name}("
+                f"            cached = {child_dec_name}("
                 "self.buffer, self.position_ptr, count, block_length, self.acting_version)"
             )
+            dec_lines.append(f"            self.{cache_attr} = cached")
+            dec_lines.append("        else:")
+            dec_lines.append(
+                "            cached.reset("
+                "self.buffer, self.position_ptr, count, block_length, self.acting_version)"
+            )
+            dec_lines.append("        return cached")
             dec_lines.append("")
             dec_lines.append(f"    def {method}_into(self, reuse):")
             if child_meta.since_version > 0:
@@ -928,6 +980,7 @@ def _emit_composite_codec(
     class_label = f"{class_name(type_def.name)}{suffix}"
     method_names: list[str] = []
     prop_specs: list[PropertySpec] = []
+    cache_attrs: list[str] = []
     for member_name, type_name, _, _ in _composite_member_layout(schema, type_def):
         field = FieldDef(name=member_name, id=-1, kind="field", type_name=type_name)
         resolved = _resolve_type(schema, type_name)
@@ -942,6 +995,8 @@ def _emit_composite_codec(
                 method_names.append(f"{method}_as_str")
         else:
             method_names.extend(_field_accessor_method_names(schema, field, encoder=encoder))
+            if resolved.kind == "composite":
+                cache_attrs.append(_cache_attr(_method_name(member_name)))
             if pythonic_properties:
                 prop = _property_spec_for_field(schema, field, encoder=encoder)
                 if prop is not None:
@@ -959,6 +1014,7 @@ def _emit_composite_codec(
         "        self.offset = offset",
         "        self.acting_version = acting_version",
         "        self._fields = None",
+        *[f"        self.{attr} = None" for attr in cache_attrs],
         "",
         "    def reset(self, buffer, offset=0, acting_version=SCHEMA_VERSION):",
         f"        self.buffer = to_memoryview(buffer, writable={str(encoder)})",
@@ -1010,8 +1066,13 @@ def _emit_message_codec(
     layout = _container_layout(schema, message.fields)
     method_names: list[str] = []
     prop_specs: list[PropertySpec] = []
+    cache_attrs: list[str] = []
     for field, _ in layout.fixed_fields:
         method_names.extend(_field_accessor_method_names(schema, field, encoder=encoder))
+        if field.type_name is not None:
+            resolved = _resolve_type(schema, field.type_name)
+            if resolved.kind == "composite":
+                cache_attrs.append(_cache_attr(_method_name(field.name)))
         if pythonic_properties:
             prop = _property_spec_for_field(schema, field, encoder=encoder)
             if prop is not None:
@@ -1019,6 +1080,8 @@ def _emit_message_codec(
     for field in message.fields:
         if field.kind in {"group", "data"}:
             method_names.extend(_field_accessor_method_names(schema, field, encoder=encoder))
+            if field.kind == "group":
+                cache_attrs.append(_cache_attr(_method_name(field.name)))
     reserved = {"__init__", "rewind", "fields", "_fields"}
     if encoder:
         reserved.update({"wrap_and_apply_header"})
@@ -1087,6 +1150,7 @@ def _emit_message_codec(
             "        self.acting_version = int(acting_version)",
             "        self.position_ptr = PositionPointer(offset + self.acting_block_length)",
             "        self._fields = None",
+            *[f"        self.{attr} = None" for attr in cache_attrs],
             "",
             "    def rewind(self):",
             "        self.position_ptr.value = self.offset + self.acting_block_length",
@@ -1127,6 +1191,7 @@ def _emit_message_codec(
             dim_count_struct = _struct_symbol(dim_count_type)
             child_layout = _container_layout(schema, field.children)
             method = _method_name(field.name)
+            cache_attr = _cache_attr(method)
             if field.type_name is None:
                 raise ValueError("group missing dimension type")
             group_meta = _field_meta(schema, field, schema.types_by_name[field.type_name])
@@ -1149,10 +1214,19 @@ def _emit_message_codec(
                     f"self.buffer, position + {PRIMITIVE_SIZE[dim_block_type]}, count)"
                 )
                 lines.append(f"        self.position_ptr.value = position + {dim_size}")
+                lines.append(f"        cached = self.{cache_attr}")
+                lines.append("        if cached is None:")
                 lines.append(
-                    f"        return {group_enc_name}("
+                    f"            cached = {group_enc_name}("
                     "self.buffer, self.position_ptr, count, self.acting_version)"
                 )
+                lines.append(f"            self.{cache_attr} = cached")
+                lines.append("        else:")
+                lines.append(
+                    "            cached.reset("
+                    "self.buffer, self.position_ptr, count, self.acting_version)"
+                )
+                lines.append("        return cached")
                 lines.append("")
                 lines.append(f"    def {method}_begin_into(self, count, reuse):")
                 if group_meta.since_version > 0:
@@ -1182,9 +1256,22 @@ def _emit_message_codec(
                 if group_meta.since_version > 0:
                     lines.append(f"        if self.acting_version < {group_meta.since_version}:")
                     lines.append(
-                        f"            return {group_dec_name}(self.buffer, self.position_ptr, 0, "
+                        f"            cached = self.{cache_attr}"
+                    )
+                    lines.append("            if cached is None:")
+                    lines.append(
+                        f"                cached = {group_dec_name}("
+                        "self.buffer, self.position_ptr, 0, "
                         f"{child_layout.block_length}, self.acting_version)"
                     )
+                    lines.append(f"                self.{cache_attr} = cached")
+                    lines.append("            else:")
+                    lines.append(
+                        "                cached.reset("
+                        f"self.buffer, self.position_ptr, 0, {child_layout.block_length}, "
+                        "self.acting_version)"
+                    )
+                    lines.append("            return cached")
                 lines.append("        position = self.position_ptr.value")
                 lines.append("        if BOUNDS_CHECKS_ENABLED:")
                 lines.append(f"            ensure_capacity(self.buffer, position, {dim_size})")
@@ -1197,10 +1284,19 @@ def _emit_message_codec(
                     f"self.buffer, position + {PRIMITIVE_SIZE[dim_block_type]})[0]"
                 )
                 lines.append(f"        self.position_ptr.value = position + {dim_size}")
+                lines.append(f"        cached = self.{cache_attr}")
+                lines.append("        if cached is None:")
                 lines.append(
-                    f"        return {group_dec_name}("
+                    f"            cached = {group_dec_name}("
                     "self.buffer, self.position_ptr, count, block_length, self.acting_version)"
                 )
+                lines.append(f"            self.{cache_attr} = cached")
+                lines.append("        else:")
+                lines.append(
+                    "            cached.reset("
+                    "self.buffer, self.position_ptr, count, block_length, self.acting_version)"
+                )
+                lines.append("        return cached")
                 lines.append("")
                 lines.append(f"    def {method}_into(self, reuse):")
                 if group_meta.since_version > 0:

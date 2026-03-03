@@ -337,6 +337,19 @@ def test_generated_reuse_into_methods_for_composites_and_groups(tmp_path: Path) 
     enc = module.MEncoder.wrap_and_apply_header(buffer, 0)
     enc.seqNum_set(123)
 
+    # Default accessors reuse cached wrappers.
+    engine_cached_1 = enc.engine()
+    engine_cached_2 = enc.engine()
+    assert engine_cached_1 is engine_cached_2
+
+    legs_cached_1 = enc.legs_begin(1)
+    legs_cached_1.next().px_set(1)
+    enc.rewind()
+    legs_cached_2 = enc.legs_begin(2)
+    assert legs_cached_1 is legs_cached_2
+    legs_cached_2.next().px_set(11)
+    legs_cached_2.next().px_set(22)
+
     engine_enc_reuse = module.EngineEncoder(buffer, 0)
     engine_enc = enc.engine_into(engine_enc_reuse)
     assert engine_enc is engine_enc_reuse
@@ -345,17 +358,27 @@ def test_generated_reuse_into_methods_for_composites_and_groups(tmp_path: Path) 
     legs_enc_reuse = module.MLegsEncoder(buffer, module.PositionPointer(0), 0)
     legs_enc = enc.legs_begin_into(2, legs_enc_reuse)
     assert legs_enc is legs_enc_reuse
-    legs_enc.next().px_set(11)
+    legs_enc.next().px_set(11)  # overwrite previous pass
     legs_enc.next().px_set(22)
 
     dec = module.MDecoder.wrap(buffer, 0)
     assert dec.seqNum() == 123
+
+    engine_cached_dec_1 = dec.engine()
+    engine_cached_dec_2 = dec.engine()
+    assert engine_cached_dec_1 is engine_cached_dec_2
+
+    legs_cached_dec_1 = dec.legs()
+    dec.rewind()
+    legs_cached_dec_2 = dec.legs()
+    assert legs_cached_dec_1 is legs_cached_dec_2
 
     engine_dec_reuse = module.EngineDecoder(buffer, 0)
     engine_dec = dec.engine_into(engine_dec_reuse)
     assert engine_dec is engine_dec_reuse
     assert engine_dec.capacity() == 777
 
+    dec.rewind()
     legs_dec_reuse = module.MLegsDecoder(buffer, module.PositionPointer(0), 0, 0)
     legs_dec = dec.legs_into(legs_dec_reuse)
     assert legs_dec is legs_dec_reuse

@@ -67,9 +67,15 @@ The canonical API remains method-based (`field()` / `field_set(...)`) for stable
 
 ## Wrapper Reuse (SBE-Style)
 
-Generated codecs support explicit wrapper reuse to avoid repeated object allocation:
+Generated codecs reuse wrapper objects by default on accessor calls (`engine()`, `legs()`, `legs_begin(...)`),
+matching SBE flyweight style. You can also explicitly provide a wrapper to rebind:
 
 ```python
+# Default accessor reuse (same object, re-wrapped)
+engine_a = dec.engine()
+engine_b = dec.engine()
+assert engine_a is engine_b
+
 # Composite reuse
 engine_dec = module.EngineDecoder(buffer, 0)
 engine = dec.engine_into(engine_dec)  # rebind existing wrapper
