@@ -294,7 +294,7 @@ def test_fields_property_name_collision_rejected_when_enabled(tmp_path: Path) ->
         generate(schema_path=schema_path, output_dir=tmp_path, pythonic_properties=True)
 
 
-def test_generated_reuse_into_methods_for_composites_and_groups(tmp_path: Path) -> None:
+def test_generated_default_accessors_reuse_wrappers(tmp_path: Path) -> None:
     schema_path = tmp_path / "reuse.xml"
     schema_path.write_text(
         """
@@ -350,16 +350,7 @@ def test_generated_reuse_into_methods_for_composites_and_groups(tmp_path: Path) 
     legs_cached_2.next().px_set(11)
     legs_cached_2.next().px_set(22)
 
-    engine_enc_reuse = module.EngineEncoder(buffer, 0)
-    engine_enc = enc.engine_into(engine_enc_reuse)
-    assert engine_enc is engine_enc_reuse
-    engine_enc.capacity_set(777)
-
-    legs_enc_reuse = module.MLegsEncoder(buffer, module.PositionPointer(0), 0)
-    legs_enc = enc.legs_begin_into(2, legs_enc_reuse)
-    assert legs_enc is legs_enc_reuse
-    legs_enc.next().px_set(11)  # overwrite previous pass
-    legs_enc.next().px_set(22)
+    engine_cached_2.capacity_set(777)
 
     dec = module.MDecoder.wrap(buffer, 0)
     assert dec.seqNum() == 123
@@ -373,13 +364,7 @@ def test_generated_reuse_into_methods_for_composites_and_groups(tmp_path: Path) 
     legs_cached_dec_2 = dec.legs()
     assert legs_cached_dec_1 is legs_cached_dec_2
 
-    engine_dec_reuse = module.EngineDecoder(buffer, 0)
-    engine_dec = dec.engine_into(engine_dec_reuse)
-    assert engine_dec is engine_dec_reuse
-    assert engine_dec.capacity() == 777
+    assert engine_cached_dec_2.capacity() == 777
 
     dec.rewind()
-    legs_dec_reuse = module.MLegsDecoder(buffer, module.PositionPointer(0), 0, 0)
-    legs_dec = dec.legs_into(legs_dec_reuse)
-    assert legs_dec is legs_dec_reuse
-    assert [entry.px() for entry in legs_dec] == [11, 22]
+    assert [entry.px() for entry in dec.legs()] == [11, 22]

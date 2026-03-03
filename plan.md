@@ -260,24 +260,17 @@ Exit criteria:
 - Benchmark report includes setup timings and the new branch-heavy scenario.
 - Hot-path scenarios improve or remain neutral versus pre-Phase-11 results.
 
-## Phase 12: Explicit Wrapper Reuse API
-- Add explicit `*_into(...)` accessors for generated composite and group fields:
-  - composite: `field_into(reuse_wrapper)`
-  - decoder group: `group_into(reuse_group_decoder)`
-  - encoder group: `group_begin_into(count, reuse_group_encoder)`
+## Phase 12: Wrapper Rebind Internals
 - Add `reset(...)` methods on generated composite/group wrapper classes for cheap rebinding.
-- Preserve existing allocation-based accessors (`field()`, `group()`, `group_begin(...)`) for backward compatibility.
-- Validate reuse semantics with unit tests that confirm identity-stable rebinding and correct decoded values.
+- Keep these rebind hooks as internal implementation support for implicit wrapper reuse.
 
 Exit criteria:
-- Reuse APIs are available for composite/group hot paths.
-- Existing API behavior remains unchanged for non-reuse call sites.
+- Cached wrappers can be rebound safely without reallocating wrapper objects.
 - Full lint/type/tests remain green.
 
 ## Phase 13: Java-Style Implicit Wrapper Reuse
 - Update generated `field()` / `group()` / `group_begin(...)` accessors to reuse cached wrapper instances by default.
 - Rewrap/rebind cached wrappers on each accessor call to preserve correctness across buffer/position changes.
-- Keep explicit `*_into(...)` APIs for caller-managed reuse and type-specific reuse objects.
 - Align usage ergonomics with `simple-binary-encoding` generated stubs while preserving Python API compatibility.
 
 Exit criteria:

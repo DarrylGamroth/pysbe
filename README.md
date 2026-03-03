@@ -68,7 +68,7 @@ The canonical API remains method-based (`field()` / `field_set(...)`) for stable
 ## Wrapper Reuse (SBE-Style)
 
 Generated codecs reuse wrapper objects by default on accessor calls (`engine()`, `legs()`, `legs_begin(...)`),
-matching SBE flyweight style. You can also explicitly provide a wrapper to rebind:
+matching SBE flyweight style:
 
 ```python
 # Default accessor reuse (same object, re-wrapped)
@@ -76,17 +76,11 @@ engine_a = dec.engine()
 engine_b = dec.engine()
 assert engine_a is engine_b
 
-# Composite reuse
-engine_dec = module.EngineDecoder(buffer, 0)
-engine = dec.engine_into(engine_dec)  # rebind existing wrapper
-
-# Group reuse
-legs_dec = module.TradeLegsDecoder(buffer, module.PositionPointer(0), 0, 0)
-legs = dec.legs_into(legs_dec)  # rebind existing group cursor
-
-# Encoder group reuse
-legs_enc = module.TradeLegsEncoder(buffer, module.PositionPointer(0), 0)
-legs = enc.legs_begin_into(2, legs_enc)
+# Group accessor reuse (same object across calls, state reset on access)
+legs_a = dec.legs()
+dec.rewind()
+legs_b = dec.legs()
+assert legs_a is legs_b
 ```
 
 ## CLI
