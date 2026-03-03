@@ -125,7 +125,9 @@ def _not_present_literal(meta: FieldMeta, primitive_type: str) -> str:
 def _field_accessor_method_names(schema: SchemaDef, field: FieldDef, *, encoder: bool) -> list[str]:
     method = _method_name(field.name)
     if field.kind == "group":
-        return [f"{method}_begin" if encoder else method]
+        if encoder:
+            return [f"{method}_begin", f"{method}_begin_into"]
+        return [method, f"{method}_into"]
     if field.kind == "data":
         if encoder:
             return [f"{method}_set"]
@@ -157,7 +159,7 @@ def _field_accessor_method_names(schema: SchemaDef, field: FieldDef, *, encoder:
             names.append(f"{method}_as_str")
         return names
     if resolved.kind == "composite":
-        return [method]
+        return [method, f"{method}_into"]
     raise ValueError(f"unsupported field type kind: {resolved.kind!r}")
 
 
@@ -546,6 +548,14 @@ def _emit_field_accessor(
             f"self.buffer, {offset_expr}, self.acting_version)"
         )
         lines.append("")
+        lines.append(f"    def {method}_into(self, reuse):")
+        if meta.since_version > 0:
+            lines.append(f"        if self.acting_version < {meta.since_version}:")
+            lines.append("            return None")
+        lines.append(
+            f"        return reuse.reset(self.buffer, {offset_expr}, self.acting_version)"
+        )
+        lines.append("")
         return
 
     raise ValueError(f"unsupported field type kind: {resolved.kind!r}")
@@ -645,12 +655,12 @@ def _emit_group_codecs(
     _assert_no_method_collisions(
         enc_methods,
         class_label=enc_name,
-        reserved={"__init__", "next", "__next__", "__iter__", "fields", "_fields"},
+        reserved={"__init__", "reset", "next", "__next__", "__iter__", "fields", "_fields"},
     )
     _assert_no_method_collisions(
         dec_methods,
         class_label=dec_name,
-        reserved={"__init__", "__next__", "__iter__", "fields", "_fields"},
+        reserved={"__init__", "reset", "__next__", "__iter__", "fields", "_fields"},
     )
 
     # Nested group classes first.
@@ -676,6 +686,15 @@ def _emit_group_codecs(
         "        self.entry_offset = 0",
         "        self.acting_version = acting_version",
         "        self._fields = None",
+        "",
+        "    def reset(self, buffer, position_ptr, count, acting_version=SCHEMA_VERSION):",
+        "        self.buffer = to_memoryview(buffer, writable=True)",
+        "        self.position_ptr = position_ptr",
+        "        self.count = int(count)",
+        "        self.index = 0",
+        "        self.entry_offset = 0",
+        "        self.acting_version = acting_version",
+        "        return self",
         "",
         "    def next(self):",
         "        if self.index >= self.count:",
@@ -744,6 +763,31 @@ def _emit_group_codecs(
                 "self.buffer, self.position_ptr, count, self.acting_version)"
             )
             enc_lines.append("")
+            enc_lines.append(f"    def {method}_begin_into(self, count, reuse):")
+            if child_meta.since_version > 0:
+                enc_lines.append(f"        if self.acting_version < {child_meta.since_version}:")
+                enc_lines.append(
+                    "            raise ValueError('field not present in acting version')"
+                )
+            enc_lines.append("        position = self.position_ptr.value")
+            enc_lines.append("        if BOUNDS_CHECKS_ENABLED:")
+            enc_lines.append(
+                f"            ensure_capacity(self.buffer, position, {child_dim_size})"
+            )
+            enc_lines.append(
+                f"        {child_block_struct}.pack_into(self.buffer, position, "
+                f"{child_layout.block_length})"
+            )
+            enc_lines.append(
+                f"        {child_count_struct}.pack_into("
+                f"self.buffer, position + {PRIMITIVE_SIZE[child_block_type]}, count)"
+            )
+            enc_lines.append(f"        self.position_ptr.value = position + {child_dim_size}")
+            enc_lines.append(
+                "        return reuse.reset("
+                "self.buffer, self.position_ptr, count, self.acting_version)"
+            )
+            enc_lines.append("")
         elif child.kind == "data":
             _emit_data_accessor(enc_lines, schema=schema, field=child, encoder=True)
 
@@ -761,6 +805,19 @@ def _emit_group_codecs(
         "        self.entry_offset = 0",
         "        self.acting_version = acting_version",
         "        self._fields = None",
+        "",
+        "    def reset(",
+        "        self, buffer, position_ptr, count, block_length,",
+        "        acting_version=SCHEMA_VERSION",
+        "    ):",
+        "        self.buffer = to_memoryview(buffer, writable=False)",
+        "        self.position_ptr = position_ptr",
+        "        self.count = int(count)",
+        "        self.block_length = int(block_length)",
+        "        self.index = 0",
+        "        self.entry_offset = 0",
+        "        self.acting_version = acting_version",
+        "        return self",
         "",
         "    def __next__(self):",
         "        if self.index >= self.count:",
@@ -828,6 +885,32 @@ def _emit_group_codecs(
                 "self.buffer, self.position_ptr, count, block_length, self.acting_version)"
             )
             dec_lines.append("")
+            dec_lines.append(f"    def {method}_into(self, reuse):")
+            if child_meta.since_version > 0:
+                dec_lines.append(f"        if self.acting_version < {child_meta.since_version}:")
+                dec_lines.append(
+                    "            return reuse.reset("
+                    f"self.buffer, self.position_ptr, 0, {child_layout.block_length}, "
+                    "self.acting_version)"
+                )
+            dec_lines.append("        position = self.position_ptr.value")
+            dec_lines.append("        if BOUNDS_CHECKS_ENABLED:")
+            dec_lines.append(
+                f"            ensure_capacity(self.buffer, position, {child_dim_size})"
+            )
+            dec_lines.append(
+                f"        block_length = {child_block_struct}.unpack_from(self.buffer, position)[0]"
+            )
+            dec_lines.append(
+                f"        count = {child_count_struct}.unpack_from("
+                f"self.buffer, position + {PRIMITIVE_SIZE[child_block_type]})[0]"
+            )
+            dec_lines.append(f"        self.position_ptr.value = position + {child_dim_size}")
+            dec_lines.append(
+                "        return reuse.reset("
+                "self.buffer, self.position_ptr, count, block_length, self.acting_version)"
+            )
+            dec_lines.append("")
         elif child.kind == "data":
             _emit_data_accessor(dec_lines, schema=schema, field=child, encoder=False)
 
@@ -866,7 +949,7 @@ def _emit_composite_codec(
     _assert_no_method_collisions(
         method_names,
         class_label=class_label,
-        reserved={"__init__", "fields", "_fields"},
+        reserved={"__init__", "reset", "fields", "_fields"},
     )
 
     lines = [
@@ -876,6 +959,12 @@ def _emit_composite_codec(
         "        self.offset = offset",
         "        self.acting_version = acting_version",
         "        self._fields = None",
+        "",
+        "    def reset(self, buffer, offset=0, acting_version=SCHEMA_VERSION):",
+        f"        self.buffer = to_memoryview(buffer, writable={str(encoder)})",
+        "        self.offset = offset",
+        "        self.acting_version = acting_version",
+        "        return self",
         "",
     ]
     if pythonic_properties:
@@ -1065,6 +1154,29 @@ def _emit_message_codec(
                     "self.buffer, self.position_ptr, count, self.acting_version)"
                 )
                 lines.append("")
+                lines.append(f"    def {method}_begin_into(self, count, reuse):")
+                if group_meta.since_version > 0:
+                    lines.append(f"        if self.acting_version < {group_meta.since_version}:")
+                    lines.append(
+                        "            raise ValueError('field not present in acting version')"
+                    )
+                lines.append("        position = self.position_ptr.value")
+                lines.append("        if BOUNDS_CHECKS_ENABLED:")
+                lines.append(f"            ensure_capacity(self.buffer, position, {dim_size})")
+                lines.append(
+                    f"        {dim_block_struct}.pack_into(self.buffer, position, "
+                    f"{child_layout.block_length})"
+                )
+                lines.append(
+                    f"        {dim_count_struct}.pack_into("
+                    f"self.buffer, position + {PRIMITIVE_SIZE[dim_block_type]}, count)"
+                )
+                lines.append(f"        self.position_ptr.value = position + {dim_size}")
+                lines.append(
+                    "        return reuse.reset("
+                    "self.buffer, self.position_ptr, count, self.acting_version)"
+                )
+                lines.append("")
             else:
                 lines.append(f"    def {method}(self):")
                 if group_meta.since_version > 0:
@@ -1087,6 +1199,31 @@ def _emit_message_codec(
                 lines.append(f"        self.position_ptr.value = position + {dim_size}")
                 lines.append(
                     f"        return {group_dec_name}("
+                    "self.buffer, self.position_ptr, count, block_length, self.acting_version)"
+                )
+                lines.append("")
+                lines.append(f"    def {method}_into(self, reuse):")
+                if group_meta.since_version > 0:
+                    lines.append(f"        if self.acting_version < {group_meta.since_version}:")
+                    lines.append(
+                        "            return reuse.reset("
+                        f"self.buffer, self.position_ptr, 0, {child_layout.block_length}, "
+                        "self.acting_version)"
+                    )
+                lines.append("        position = self.position_ptr.value")
+                lines.append("        if BOUNDS_CHECKS_ENABLED:")
+                lines.append(f"            ensure_capacity(self.buffer, position, {dim_size})")
+                lines.append(
+                    f"        block_length = {dim_block_struct}.unpack_from("
+                    "self.buffer, position)[0]"
+                )
+                lines.append(
+                    f"        count = {dim_count_struct}.unpack_from("
+                    f"self.buffer, position + {PRIMITIVE_SIZE[dim_block_type]})[0]"
+                )
+                lines.append(f"        self.position_ptr.value = position + {dim_size}")
+                lines.append(
+                    "        return reuse.reset("
                     "self.buffer, self.position_ptr, count, block_length, self.acting_version)"
                 )
                 lines.append("")

@@ -65,6 +65,24 @@ With `--pythonic-properties`, generated codecs include `codec.fields.<name>` for
 
 The canonical API remains method-based (`field()` / `field_set(...)`) for stable, explicit hot-path usage.
 
+## Wrapper Reuse (SBE-Style)
+
+Generated codecs support explicit wrapper reuse to avoid repeated object allocation:
+
+```python
+# Composite reuse
+engine_dec = module.EngineDecoder(buffer, 0)
+engine = dec.engine_into(engine_dec)  # rebind existing wrapper
+
+# Group reuse
+legs_dec = module.TradeLegsDecoder(buffer, module.PositionPointer(0), 0, 0)
+legs = dec.legs_into(legs_dec)  # rebind existing group cursor
+
+# Encoder group reuse
+legs_enc = module.TradeLegsEncoder(buffer, module.PositionPointer(0), 0)
+legs = enc.legs_begin_into(2, legs_enc)
+```
+
 ## CLI
 
 ```bash

@@ -292,3 +292,71 @@ def test_fields_property_name_collision_rejected_when_enabled(tmp_path: Path) ->
 
     with pytest.raises(ValueError, match="duplicate generated method name"):
         generate(schema_path=schema_path, output_dir=tmp_path, pythonic_properties=True)
+
+
+def test_generated_reuse_into_methods_for_composites_and_groups(tmp_path: Path) -> None:
+    schema_path = tmp_path / "reuse.xml"
+    schema_path.write_text(
+        """
+        <sbe:messageSchema xmlns:sbe="http://fixprotocol.io/2016/sbe"
+            package="reuse"
+            id="31"
+            version="0"
+            byteOrder="littleEndian">
+          <types>
+            <composite name="messageHeader">
+              <type name="blockLength" primitiveType="uint16"/>
+              <type name="templateId" primitiveType="uint16"/>
+              <type name="schemaId" primitiveType="uint16"/>
+              <type name="version" primitiveType="uint16"/>
+            </composite>
+            <composite name="groupSizeEncoding">
+              <type name="blockLength" primitiveType="uint16"/>
+              <type name="numInGroup" primitiveType="uint16"/>
+            </composite>
+            <composite name="Engine">
+              <type name="capacity" primitiveType="uint16"/>
+            </composite>
+          </types>
+          <sbe:message name="M" id="1">
+            <field name="seqNum" id="1" type="uint64"/>
+            <field name="engine" id="2" type="Engine"/>
+            <group name="legs" id="3">
+              <field name="px" id="1" type="uint32"/>
+            </group>
+          </sbe:message>
+        </sbe:messageSchema>
+        """.strip(),
+        encoding="utf-8",
+    )
+
+    artifact = generate(schema_path=schema_path, output_dir=tmp_path)
+    module = _load_module(artifact.output_path, "generated_reuse")
+
+    buffer = bytearray(256)
+    enc = module.MEncoder.wrap_and_apply_header(buffer, 0)
+    enc.seqNum_set(123)
+
+    engine_enc_reuse = module.EngineEncoder(buffer, 0)
+    engine_enc = enc.engine_into(engine_enc_reuse)
+    assert engine_enc is engine_enc_reuse
+    engine_enc.capacity_set(777)
+
+    legs_enc_reuse = module.MLegsEncoder(buffer, module.PositionPointer(0), 0)
+    legs_enc = enc.legs_begin_into(2, legs_enc_reuse)
+    assert legs_enc is legs_enc_reuse
+    legs_enc.next().px_set(11)
+    legs_enc.next().px_set(22)
+
+    dec = module.MDecoder.wrap(buffer, 0)
+    assert dec.seqNum() == 123
+
+    engine_dec_reuse = module.EngineDecoder(buffer, 0)
+    engine_dec = dec.engine_into(engine_dec_reuse)
+    assert engine_dec is engine_dec_reuse
+    assert engine_dec.capacity() == 777
+
+    legs_dec_reuse = module.MLegsDecoder(buffer, module.PositionPointer(0), 0, 0)
+    legs_dec = dec.legs_into(legs_dec_reuse)
+    assert legs_dec is legs_dec_reuse
+    assert [entry.px() for entry in legs_dec] == [11, 22]

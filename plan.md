@@ -260,6 +260,20 @@ Exit criteria:
 - Benchmark report includes setup timings and the new branch-heavy scenario.
 - Hot-path scenarios improve or remain neutral versus pre-Phase-11 results.
 
+## Phase 12: Explicit Wrapper Reuse API
+- Add explicit `*_into(...)` accessors for generated composite and group fields:
+  - composite: `field_into(reuse_wrapper)`
+  - decoder group: `group_into(reuse_group_decoder)`
+  - encoder group: `group_begin_into(count, reuse_group_encoder)`
+- Add `reset(...)` methods on generated composite/group wrapper classes for cheap rebinding.
+- Preserve existing allocation-based accessors (`field()`, `group()`, `group_begin(...)`) for backward compatibility.
+- Validate reuse semantics with unit tests that confirm identity-stable rebinding and correct decoded values.
+
+Exit criteria:
+- Reuse APIs are available for composite/group hot paths.
+- Existing API behavior remains unchanged for non-reuse call sites.
+- Full lint/type/tests remain green.
+
 ## Testing Matrix
 
 ### Correctness
