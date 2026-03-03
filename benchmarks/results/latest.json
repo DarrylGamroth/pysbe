@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-03-03T01:42:19.483201+00:00",
+  "generated_at": "2026-03-03T06:54:30.484100+00:00",
   "machine": {
     "platform": "Linux-6.12.57+deb13-amd64-x86_64-with-glibc2.41",
     "processor": "",
@@ -8,51 +8,51 @@
   "results": {
     "branch_heavy": {
       "checksum": 0.0,
-      "elapsed_ms": 84.277617,
+      "elapsed_ms": 82.104015,
       "iterations": 2500.0,
-      "msg_per_sec": 29663.866741747104,
-      "ns_per_op": 33711.0468
+      "msg_per_sec": 30449.180834822757,
+      "ns_per_op": 32841.606
     },
     "decode_only": {
       "checksum": 0.0,
-      "elapsed_ms": 64.579618,
+      "elapsed_ms": 64.254465,
       "iterations": 7000.0,
-      "msg_per_sec": 108393.33239784726,
-      "ns_per_op": 9225.659714285714
+      "msg_per_sec": 108941.84551999616,
+      "ns_per_op": 9179.209285714285
     },
     "encode_only": {
       "checksum": 0.0,
-      "elapsed_ms": 80.330208,
+      "elapsed_ms": 74.065086,
       "iterations": 6000.0,
-      "msg_per_sec": 74691.70252864277,
-      "ns_per_op": 13388.368
+      "msg_per_sec": 81009.82965172011,
+      "ns_per_op": 12344.181
     },
     "group_heavy": {
       "checksum": 0.0,
-      "elapsed_ms": 120.49399,
+      "elapsed_ms": 122.121608,
       "iterations": 2000.0,
-      "msg_per_sec": 16598.33822417201,
-      "ns_per_op": 60246.995
+      "msg_per_sec": 16377.118126384317,
+      "ns_per_op": 61060.804
     },
     "round_trip": {
       "checksum": 0.0,
-      "elapsed_ms": 105.490707,
+      "elapsed_ms": 105.380673,
       "iterations": 5000.0,
-      "msg_per_sec": 47397.539955818094,
-      "ns_per_op": 21098.1414
+      "msg_per_sec": 47447.03044361844,
+      "ns_per_op": 21076.1346
     },
     "vardata_heavy": {
       "checksum": 0.0,
-      "elapsed_ms": 50.546178,
+      "elapsed_ms": 51.407078,
       "iterations": 2500.0,
-      "msg_per_sec": 49459.72374014114,
-      "ns_per_op": 20218.4712
+      "msg_per_sec": 48631.435538896025,
+      "ns_per_op": 20562.8312
     }
   },
   "schema": "benchmarks/schemas/phase7-benchmark.xml",
   "setup": {
-    "generate_ms": 1.629195,
-    "import_ms": 5.29102,
-    "initial_encode_ms": 0.086612
+    "generate_ms": 1.630889,
+    "import_ms": 6.261987,
+    "initial_encode_ms": 0.092914
   }
 }
