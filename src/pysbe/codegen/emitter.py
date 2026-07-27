@@ -1545,10 +1545,17 @@ def emit_module(
     ir: IrSchema,
     module_name: str,
     *,
-    pythonic_properties: bool = False,
+    pythonic_properties: bool = True,
 ) -> str:
-    """Emit generated Python module text from canonical IR."""
+    """Emit generated Python module text from canonical IR.
 
+    ``pythonic_properties`` is retained for source compatibility. Property
+    facades are always emitted where applicable so generated modules expose one
+    consistent API.
+    """
+
+    del pythonic_properties
+    emit_properties = True
     schema = schema_view_from_ir(ir)
     header_type = schema.types_by_name[schema.header_type]
     header_size = _resolve_type(schema, schema.header_type).encoded_length
@@ -1606,7 +1613,7 @@ def emit_module(
             schema,
             header_type,
             encoder=True,
-            pythonic_properties=pythonic_properties,
+            pythonic_properties=emit_properties,
         )
     )
     parts.append("")
@@ -1615,7 +1622,7 @@ def emit_module(
             schema,
             header_type,
             encoder=False,
-            pythonic_properties=pythonic_properties,
+            pythonic_properties=emit_properties,
         )
     )
     parts.append("")
@@ -1625,7 +1632,7 @@ def emit_module(
                 schema,
                 composite,
                 encoder=True,
-                pythonic_properties=pythonic_properties,
+                pythonic_properties=emit_properties,
             )
         )
         parts.append("")
@@ -1634,7 +1641,7 @@ def emit_module(
                 schema,
                 composite,
                 encoder=False,
-                pythonic_properties=pythonic_properties,
+                pythonic_properties=emit_properties,
             )
         )
         parts.append("")
@@ -1648,7 +1655,7 @@ def emit_module(
                 encoder=True,
                 header_size=header_size,
                 nested_code=nested_group_code,
-                pythonic_properties=pythonic_properties,
+                pythonic_properties=emit_properties,
             )
         )
         parts.append("")
@@ -1659,7 +1666,7 @@ def emit_module(
                 encoder=False,
                 header_size=header_size,
                 nested_code=nested_group_code,
-                pythonic_properties=pythonic_properties,
+                pythonic_properties=emit_properties,
             )
         )
         parts.append("")

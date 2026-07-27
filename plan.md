@@ -79,7 +79,7 @@ The project closed the gap with the following decisions:
 - Decode raw bytes to `str` only through explicit helpers that honor the schema's
   character encoding.
 - Reject invalid or oversized text instead of silently dropping or truncating data.
-- Keep the method-oriented hot-path API stable; retain the opt-in `fields` property
+- Keep the method-oriented hot-path API stable; provide the lazy `fields` property
   facade as a convenience layer.
 - Reuse generated composite and group wrappers without changing cursor correctness.
 - Emit useful type annotations and schema-derived docstrings in generated modules.
@@ -492,7 +492,7 @@ API rules:
 - Repeating groups remain stateful iterators that reuse one entry wrapper. Generated
   documentation warns callers not to retain entries as independent objects.
 - Group and variable-data operations enforce schema order through the shared cursor.
-- The opt-in `fields` facade remains limited to scalar fixed fields and delegates to
+- The lazy `fields` facade remains limited to scalar fixed fields and delegates to
   the canonical methods.
 
 ### 8.6 Runtime correctness
@@ -785,7 +785,7 @@ Changes:
 - Add fluent setter returns, schema metadata, type hints, and docstrings.
 - Complete version behavior for all field kinds.
 - Add cursor-safe group/var-data length and skip helpers.
-- Retain wrapper reuse and the opt-in property facade.
+- Retain wrapper reuse and make the lazy property facade available by default.
 
 Completion evidence:
 

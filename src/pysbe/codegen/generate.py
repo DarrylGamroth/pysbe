@@ -22,10 +22,14 @@ def generate_from_ir(
     *,
     output_dir: str | Path,
     module_name: str | None = None,
-    pythonic_properties: bool = False,
+    pythonic_properties: bool = True,
     overwrite: bool = False,
 ) -> tuple[str, Path, str]:
-    """Generate Python codec module text from IR and write it to disk."""
+    """Generate Python codec module text from IR and write it to disk.
+
+    ``pythonic_properties`` is a compatibility parameter; property facades are
+    now generated whenever a codec has scalar fixed fields.
+    """
 
     if module_name:
         resolved_name = sanitize_identifier(module_name)

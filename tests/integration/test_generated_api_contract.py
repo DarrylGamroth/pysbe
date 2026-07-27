@@ -74,11 +74,19 @@ def test_generated_typed_values_raw_access_and_fluent_setters(tmp_path: Path) ->
 
     buffer = bytearray(64)
     encoder = module.OrderEncoder.wrap_and_apply_header(buffer)
+    assert encoder._fields is None
+    fields = encoder.fields
+    assert fields is encoder.fields
+    fields.side = module.Side.BUY
+    assert encoder.side() is module.Side.BUY
     assert encoder.side_set(module.Side.BUY) is encoder
     assert encoder.flags_set(module.Flags.URGENT | module.Flags.HIDDEN) is encoder
     assert encoder.code_set_str("AB") is encoder
 
     decoder = module.OrderDecoder.wrap(buffer)
+    assert decoder._fields is None
+    assert decoder.fields is decoder.fields
+    assert decoder.fields.side is module.Side.BUY
     assert decoder.side() is module.Side.BUY
     assert decoder.side_raw() == 1
     assert decoder.flags() == module.Flags.URGENT | module.Flags.HIDDEN

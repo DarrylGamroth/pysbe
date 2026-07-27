@@ -211,7 +211,9 @@ def test_generated_optional_scalar_exposes_null_helpers(tmp_path: Path) -> None:
     assert dec.qty_or_none() is None
 
 
-def test_generated_fields_property_facade_is_opt_in_and_writable(tmp_path: Path) -> None:
+def test_generated_fields_property_facade_is_default_lazy_and_writable(
+    tmp_path: Path,
+) -> None:
     schema_path = tmp_path / "props.xml"
     schema_path.write_text(
         """
@@ -245,12 +247,14 @@ def test_generated_fields_property_facade_is_opt_in_and_writable(tmp_path: Path)
     artifact = generate(
         schema_path=schema_path,
         output_dir=tmp_path,
-        pythonic_properties=True,
     )
     module = _load_module(artifact.output_path, "generated_props")
 
     buffer = bytearray(128)
     enc = module.MEncoder.wrap_and_apply_header(buffer, 0)
+    assert enc._fields is None
+    enc_fields = enc.fields
+    assert enc_fields is enc.fields
     enc.fields.seqNum = 4321
     engine = enc.engine()
     engine.fields.capacity = 1800
@@ -259,6 +263,8 @@ def test_generated_fields_property_facade_is_opt_in_and_writable(tmp_path: Path)
         enc.fields.constValue = 8
 
     dec = module.MDecoder.wrap(buffer, 0)
+    assert dec._fields is None
+    assert dec.fields is dec.fields
     assert dec.fields.seqNum == 4321
     assert dec.fields.constValue == 7
     engine_dec = dec.engine()
@@ -266,7 +272,7 @@ def test_generated_fields_property_facade_is_opt_in_and_writable(tmp_path: Path)
     assert engine_dec.fields.cylinders == 4
 
 
-def test_fields_property_name_collision_rejected_when_enabled(tmp_path: Path) -> None:
+def test_fields_property_name_collision_rejected(tmp_path: Path) -> None:
     schema_path = tmp_path / "collision_fields.xml"
     schema_path.write_text(
         """
@@ -291,7 +297,7 @@ def test_fields_property_name_collision_rejected_when_enabled(tmp_path: Path) ->
     )
 
     with pytest.raises(ValueError, match="duplicate generated method name"):
-        generate(schema_path=schema_path, output_dir=tmp_path, pythonic_properties=True)
+        generate(schema_path=schema_path, output_dir=tmp_path)
 
 
 def test_generated_default_accessors_reuse_wrappers(tmp_path: Path) -> None:

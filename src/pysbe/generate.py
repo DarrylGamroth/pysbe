@@ -42,14 +42,18 @@ def generate(
     schema_path: str | Path,
     output_dir: str | Path,
     module_name: str | None = None,
-    pythonic_properties: bool = False,
+    pythonic_properties: bool = True,
     validate: bool = True,
     warnings_fatal: bool = False,
     suppress_warnings: bool = False,
     xinclude: bool = False,
     overwrite: bool = False,
 ) -> GeneratedArtifact:
-    """Generate Python codec module from an SBE schema."""
+    """Generate Python codec module from an SBE schema.
+
+    ``pythonic_properties`` is retained for compatibility; the lazy scalar
+    property facade is always generated where applicable.
+    """
 
     schema = Path(schema_path)
     schema_def = parse_schema(
@@ -83,10 +87,14 @@ def generate_from_sbeir(
     ir_path: str | Path,
     output_dir: str | Path,
     module_name: str | None = None,
-    pythonic_properties: bool = False,
+    pythonic_properties: bool = True,
     overwrite: bool = False,
 ) -> GeneratedArtifact:
-    """Generate a Python codec module from a Java ``.sbeir`` file."""
+    """Generate a Python codec module from a Java ``.sbeir`` file.
+
+    ``pythonic_properties`` is retained for compatibility; the lazy scalar
+    property facade is always generated where applicable.
+    """
 
     source = Path(ir_path)
     ir = decode_ir(source)

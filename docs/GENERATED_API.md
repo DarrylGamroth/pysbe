@@ -41,5 +41,8 @@ field ID, type, presence, and `sinceVersion`. Array, composite, group, and
 variable-data accessors also document zero-copy mutability, wrapper reuse, and
 shared-cursor effects.
 
-`--pythonic-properties` adds the optional `codec.fields.name` facade. Method-based
-accessors remain the canonical, stable hot-path API.
+Every codec with scalar fixed fields includes a lazy `codec.fields.name` property
+facade. It delegates to the canonical accessors and is allocated only when first
+used. Method-based accessors remain the stable, complete hot-path API; groups,
+composites, arrays, variable data, conversions, and raw wire access remain explicit
+methods.
