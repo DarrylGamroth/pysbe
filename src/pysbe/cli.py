@@ -14,23 +14,47 @@ from pysbe.fixtures import (
     list_fixtures,
     sync_fixture_manifest,
 )
-from pysbe.generate import generate, generate_ir_file
+from pysbe.generate import generate, generate_from_sbeir, generate_ir_file
 
 
 def _cmd_generate(args: argparse.Namespace) -> int:
-    artifact = generate(
-        schema_path=args.schema,
-        output_dir=args.output_dir,
-        module_name=args.module_name,
-        pythonic_properties=args.pythonic_properties,
-        overwrite=args.overwrite,
+    input_format = (
+        "sbeir"
+        if args.input_format == "auto" and Path(args.schema).suffix == ".sbeir"
+        else "xml" if args.input_format == "auto" else args.input_format
     )
+    if input_format == "sbeir":
+        artifact = generate_from_sbeir(
+            ir_path=args.schema,
+            output_dir=args.output_dir,
+            module_name=args.module_name,
+            pythonic_properties=args.pythonic_properties,
+            overwrite=args.overwrite,
+        )
+    else:
+        artifact = generate(
+            schema_path=args.schema,
+            output_dir=args.output_dir,
+            module_name=args.module_name,
+            pythonic_properties=args.pythonic_properties,
+            validate=not args.no_validate,
+            warnings_fatal=args.warnings_fatal,
+            suppress_warnings=args.suppress_warnings,
+            xinclude=args.xinclude,
+            overwrite=args.overwrite,
+        )
     print(artifact.output_path)
     return 0
 
 
 def _cmd_generate_ir(args: argparse.Namespace) -> int:
-    ir = generate_ir_file(args.schema)
+    ir = generate_ir_file(
+        args.schema,
+        validate=not args.no_validate,
+        warnings_fatal=args.warnings_fatal,
+        suppress_warnings=args.suppress_warnings,
+        xinclude=args.xinclude,
+    )
     payload = json.dumps(ir, indent=2, sort_keys=True)
     if args.output:
         output_path = Path(args.output)
@@ -79,7 +103,14 @@ def build_parser() -> argparse.ArgumentParser:
     generate_parser.add_argument(
         "-o", "--output-dir", default="generated", help="Output directory for generated module(s)"
     )
+    _add_xml_options(generate_parser)
     generate_parser.add_argument("-m", "--module-name", help="Override generated module name")
+    generate_parser.add_argument(
+        "--input-format",
+        choices=("auto", "xml", "sbeir"),
+        default="auto",
+        help="Input format (default: infer .sbeir, otherwise XML)",
+    )
     generate_parser.add_argument(
         "--overwrite",
         action="store_true",
@@ -95,6 +126,7 @@ def build_parser() -> argparse.ArgumentParser:
     ir_parser = subparsers.add_parser("generate-ir", help="Emit minimal schema metadata JSON")
     ir_parser.add_argument("schema", help="Path to SBE schema XML")
     ir_parser.add_argument("-o", "--output", help="Write JSON output to a file instead of stdout")
+    _add_xml_options(ir_parser)
     ir_parser.set_defaults(func=_cmd_generate_ir)
 
     fixtures_parser = subparsers.add_parser("fixtures", help="Manage local test fixtures")
@@ -124,6 +156,29 @@ def build_parser() -> argparse.ArgumentParser:
     fixtures_import_java.set_defaults(func=_cmd_fixtures_import_java)
 
     return parser
+
+
+def _add_xml_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--xinclude",
+        action="store_true",
+        help="Resolve local relative XML XInclude elements",
+    )
+    parser.add_argument(
+        "--no-validate",
+        action="store_true",
+        help="Disable optional semantic validation passes",
+    )
+    parser.add_argument(
+        "--warnings-fatal",
+        action="store_true",
+        help="Promote parser warnings to validation errors",
+    )
+    parser.add_argument(
+        "--suppress-warnings",
+        action="store_true",
+        help="Do not emit parser warnings to stderr (warnings remain in the model)",
+    )
 
 
 def main(argv: Sequence[str] | None = None) -> int:

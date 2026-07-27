@@ -1,0 +1,172 @@
+schema_version = 1
+baseline = "SbeTool compatibility specification, 2026-07-26"
+
+[[rows]]
+id = "CFG-REF-01"
+area = "Java reference identity"
+axes = ["reference-version", "artifact-state", "fixture-state"]
+permutations = ["correct-1.39.0", "missing-jar", "wrong-jar-digest", "changed-fixture", "deliberate-upgrade"]
+requirement_ids = ["SBE-REF-001"]
+verification = "compatibility harness self-tests and fixture synchronization"
+status = "covered"
+remaining_gaps = []
+
+[[rows]]
+id = "CFG-XML-01"
+area = "Default XML acceptance"
+axes = ["all-pinned-fixtures", "java-acceptance", "python-acceptance"]
+permutations = ["all-83-upstream-xml-files"]
+requirement_ids = ["SBE-XML-001"]
+verification = "scripts/check_sbetool_compat.py"
+status = "covered"
+remaining_gaps = []
+
+[[rows]]
+id = "CFG-XML-02"
+area = "File composition"
+axes = ["xinclude-mode", "include-path", "failure-kind"]
+permutations = ["enabled-relative", "disabled", "nested-relative", "cycle", "missing-file", "network-form", "unsupported-form"]
+requirement_ids = ["SBE-XML-002"]
+verification = "tests/compat/test_sbetool_xinclude.py and focused resolver tests"
+status = "covered"
+remaining_gaps = []
+
+[[rows]]
+id = "CFG-XML-03"
+area = "Validation controls"
+axes = ["validation", "warning-output", "warning-severity"]
+permutations = ["default", "validate-false", "warning-emitted", "warning-suppressed", "warning-fatal", "fatal-and-suppressed"]
+requirement_ids = ["SBE-XML-003"]
+verification = "parameterized parser API and CLI tests"
+status = "covered"
+remaining_gaps = []
+
+[[rows]]
+id = "CFG-IR-01"
+area = "XML-derived Java IR parity"
+axes = ["all-accepted-fixtures", "metadata", "token-fields", "normalization"]
+permutations = ["all-70-accepted-upstream-fixtures", "normalization-audit", "first-difference-report"]
+requirement_ids = ["SBE-IR-001"]
+verification = "scripts/check_sbetool_ir.py"
+status = "covered"
+remaining_gaps = []
+
+[[rows]]
+id = "CFG-IR-02"
+area = "IR input and failure behavior"
+axes = ["input-format", "input-container", "failure-location"]
+permutations = ["equivalent-xml", "sbeir-file", "sbeir-bytes", "unknown-version", "frame-truncation", "token-truncation", "vardata-truncation", "malformed-length"]
+requirement_ids = ["SBE-IR-002", "SBE-CG-001"]
+verification = "IR decoder unit tests and source-identity differential"
+status = "covered"
+remaining_gaps = []
+
+[[rows]]
+id = "CFG-WIRE-01"
+area = "Primitive and byte-order wire behavior"
+axes = ["primitive-type", "value-boundary", "byte-order", "wire-direction"]
+permutations = ["all-signed-widths", "all-unsigned-widths", "char", "float", "double", "min", "typical", "max", "null", "little-endian", "big-endian", "java-to-python", "python-to-java"]
+requirement_ids = ["SBE-WIRE-001", "SBE-WIRE-002"]
+verification = "primitive schema set in tests/integration/test_java_wire_matrix.py"
+status = "covered"
+remaining_gaps = []
+
+[[rows]]
+id = "CFG-WIRE-02"
+area = "Presence and fixed layout"
+axes = ["presence", "fixed-kind", "type-kind", "layout"]
+permutations = ["required", "optional", "constant", "value-ref", "numeric-array", "blob", "fixed-text", "enum", "set", "referenced-composite", "nested-composite", "explicit-offset", "block-length-extension"]
+requirement_ids = ["SBE-WIRE-001", "SBE-WIRE-002", "SBE-PY-002"]
+verification = "layout and type schema set in tests/integration/test_java_wire_matrix.py"
+status = "covered"
+remaining_gaps = []
+
+[[rows]]
+id = "CFG-WIRE-03"
+area = "Repeating groups"
+axes = ["count", "nesting-depth", "entry-content", "wire-direction", "failure"]
+permutations = ["count-0", "count-1", "count-many", "depth-1", "depth-2", "fixed-only", "group-with-vardata", "java-to-python", "python-to-java", "encoder-exhaustion", "decoder-truncation"]
+requirement_ids = ["SBE-WIRE-001", "SBE-WIRE-002", "SBE-WIRE-003"]
+verification = "group schema set in tests/integration/test_java_wire_matrix.py"
+status = "covered"
+remaining_gaps = []
+
+[[rows]]
+id = "CFG-WIRE-04"
+area = "Variable data and text"
+axes = ["payload-kind", "encoding", "length", "location", "wire-direction", "validity"]
+permutations = ["raw-bytes", "us-ascii", "utf-8", "length-0", "length-typical", "length-maximum", "length-overflow", "top-level", "group-member", "valid-text", "invalid-text", "java-to-python", "python-to-java"]
+requirement_ids = ["SBE-WIRE-001", "SBE-WIRE-002", "SBE-PY-002"]
+verification = "variable-data schema set in tests/integration/test_java_wire_matrix.py"
+status = "covered"
+remaining_gaps = []
+
+[[rows]]
+id = "CFG-WIRE-05"
+area = "Version and header safety"
+axes = ["field-kind", "acting-version", "header-state", "wrap-mode"]
+permutations = ["every-fixed-and-variable-field-kind", "before-since-version", "at-since-version", "after-since-version", "valid-header", "wrong-template", "wrong-schema", "short-header", "headerless", "cursor-unchanged"]
+requirement_ids = ["SBE-WIRE-003"]
+verification = "version and header schema set plus malformed payload tests"
+status = "covered"
+remaining_gaps = []
+
+[[rows]]
+id = "CFG-BUF-01"
+area = "Buffer surfaces"
+axes = ["buffer-type", "mutability", "contiguity", "operation", "capacity"]
+permutations = ["bytes-decode", "bytearray-encode-decode", "readonly-memoryview-decode", "writable-memoryview-encode", "numpy-encode-decode", "mmap-encode-decode", "readonly-encode-failure", "noncontiguous-failure", "undersized-failure"]
+requirement_ids = ["SBE-PY-001"]
+verification = "tests/integration/test_buffer_matrix.py"
+status = "covered"
+remaining_gaps = []
+
+[[rows]]
+id = "CFG-API-01"
+area = "Generated Python API"
+axes = ["naming-surface", "typed-value", "text", "metadata", "python-version"]
+permutations = ["canonical-name", "compatibility-alias", "property-facade", "all-collision-namespaces", "enum-known", "enum-null", "enum-unknown", "flag-combinations", "raw-access", "docstrings", "type-hints", "fluent-setters", "python3.11", "python3.12", "python3.13"]
+requirement_ids = ["SBE-PY-002", "SBE-PY-003"]
+verification = "tests/integration/test_generated_api_contract.py and static import/type smoke"
+status = "covered"
+remaining_gaps = []
+
+[[rows]]
+id = "CFG-RUN-01"
+area = "Runtime safety mode"
+axes = ["bounds-mode", "field-kind", "input-validity"]
+permutations = ["bounds-on", "bounds-reduced", "scalar", "array", "group", "vardata", "valid-payload-same-result", "strict-negative-bounds", "strict-truncation"]
+requirement_ids = ["SBE-PY-001", "SBE-WIRE-003"]
+verification = "parameterized runtime and generated-code safety-mode tests"
+status = "covered"
+remaining_gaps = []
+
+[[rows]]
+id = "CFG-PY-01"
+area = "Supported Python versions"
+axes = ["python-version", "schema-kind", "input-format"]
+permutations = ["python3.11", "python3.12", "python3.13", "fixed", "group", "vardata", "versioned", "big-endian", "xml", "sbeir"]
+requirement_ids = ["SBE-CG-001", "SBE-PY-002", "SBE-DIST-001"]
+verification = "generated-source CI matrix"
+status = "covered"
+remaining_gaps = []
+
+[[rows]]
+id = "CFG-PERF-01"
+area = "Performance environment and scenarios"
+axes = ["environment", "scenario", "bounds-mode", "invariant"]
+permutations = ["designated-linux-python", "encode", "decode", "round-trip", "group-heavy", "vardata-heavy", "branch-version-heavy", "zero-copy", "wrapper-reuse"]
+requirement_ids = ["SBE-PERF-001"]
+verification = "live benchmark CI artifact"
+status = "covered"
+remaining_gaps = []
+
+[[rows]]
+id = "CFG-DIST-01"
+area = "Distribution form"
+axes = ["artifact", "python-version", "entry-point", "input-format", "artifact-content"]
+permutations = ["wheel", "sdist", "python3.11", "python3.12", "python3.13", "api", "cli", "xml", "sbeir", "license", "notice", "compatibility-docs"]
+requirement_ids = ["SBE-DIST-001"]
+verification = "clean artifact install matrix"
+status = "covered"
+remaining_gaps = []

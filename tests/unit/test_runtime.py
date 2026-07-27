@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import struct
+
 import numpy as np
+import pytest
 
 from pysbe.runtime import (
     GroupFlyweight,
@@ -88,3 +91,15 @@ def test_vardata_write_read_roundtrip() -> None:
     data, end_position = read_vardata(buffer, 0, length_type="uint8")
     assert bytes(data) == b"hello"
     assert end_position == 6
+
+
+def test_vardata_write_failures_do_not_partially_mutate() -> None:
+    short = bytearray(b"\xA5" * 5)
+    with pytest.raises(IndexError):
+        write_vardata(short, 0, b"hello", length_type="uint8")
+    assert short == bytearray(b"\xA5" * 5)
+
+    overflow = bytearray(b"\xA5" * 300)
+    with pytest.raises((OverflowError, struct.error)):
+        write_vardata(overflow, 0, b"x" * 256, length_type="uint8")
+    assert overflow == bytearray(b"\xA5" * 300)

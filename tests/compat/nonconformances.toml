@@ -1,0 +1,5 @@
+schema_version = 1
+baseline = "SbeTool 1.39.0 acceptance differential, 2026-07-26"
+nonconformances = []
+
+# Empty by design. Every pinned default-mode acceptance decision matches SbeTool.

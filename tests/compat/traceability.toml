@@ -1,0 +1,273 @@
+schema_version = 1
+specification_baseline = "SbeTool compatibility specification, 2026-07-26"
+specification_files = ["docs/SBETOOL_COMPATIBILITY.md"]
+
+[[requirements]]
+id = "SBE-REF-001"
+source = "docs/SBETOOL_COMPATIBILITY.md#sbe-ref-001--reproducible-java-authority"
+parent_or_rationale = "Reproducible Java compatibility authority"
+owner = "compatibility harness and CI"
+applicability = "mandatory"
+claimed_surfaces = ["linux-java17-ci", "local-diagnostic"]
+closure_obligations = ["correct-pin", "missing-artifact", "wrong-digest", "changed-fixture", "reference-upgrade"]
+implementation_state = "implemented"
+implementation_links = [".github/workflows/ci.yml", "scripts/check_compat_metadata.py", "scripts/check_sbetool_compat.py", "tests/compat/README.md", "tests/compat/UPSTREAM_SBETOOL.toml", "tests/compat/upstream-fixtures.sha256"]
+evidence_state = "partial"
+evidence_links = ["tests/unit/test_compat_scripts.py", "tests/compat/nonconformances.toml"]
+remaining_gaps = ["Retained Java 17 CI evidence is pending for the delivered revision"]
+
+[[requirements]]
+id = "SBE-XML-001"
+source = "docs/SBETOOL_COMPATIBILITY.md#sbe-xml-001--default-xml-acceptance-parity"
+parent_or_rationale = "SbeTool default-mode schema compatibility"
+owner = "XML parser and validator"
+applicability = "mandatory"
+claimed_surfaces = ["83-pinned-upstream-xml-fixtures"]
+closure_obligations = ["accepted-schemas", "rejected-schemas", "boundaries", "duplicates", "ordering", "layout-errors", "stable-diagnostics"]
+implementation_state = "implemented"
+implementation_links = ["src/pysbe/parser/xml_parser.py", "src/pysbe/parser/validation.py"]
+evidence_state = "verified"
+evidence_links = ["tests/unit/test_parser.py", "scripts/check_sbetool_compat.py", "tests/compat/nonconformances.toml"]
+remaining_gaps = []
+
+[[requirements]]
+id = "SBE-XML-002"
+source = "docs/SBETOOL_COMPATIBILITY.md#sbe-xml-002--local-relative-xinclude"
+parent_or_rationale = "File-based schema composition parity"
+owner = "XML file front end"
+applicability = "mandatory"
+claimed_surfaces = ["local-filesystem-xml-input"]
+closure_obligations = ["relative-include", "nested-relative-path", "cycle", "missing-file", "network-form", "unsupported-form"]
+implementation_state = "implemented"
+implementation_links = ["src/pysbe/parser/xml_parser.py", "src/pysbe/generate.py", "src/pysbe/cli.py"]
+evidence_state = "verified"
+evidence_links = ["tests/compat/test_sbetool_xinclude.py", "tests/integration/test_sbetool_xinclude_java.py"]
+remaining_gaps = []
+
+[[requirements]]
+id = "SBE-XML-003"
+source = "docs/SBETOOL_COMPATIBILITY.md#sbe-xml-003--validation-controls"
+parent_or_rationale = "Stable parser validation configuration"
+owner = "parser public API and CLI"
+applicability = "mandatory"
+claimed_surfaces = ["python3.11", "python3.12", "python3.13"]
+closure_obligations = ["defaults", "validation-disabled", "warning-emission", "warning-suppression", "warning-promotion", "combined-options"]
+implementation_state = "implemented"
+implementation_links = ["src/pysbe/parser/validation.py", "src/pysbe/parser/xml_parser.py", "src/pysbe/cli.py"]
+evidence_state = "partial"
+evidence_links = ["tests/unit/test_parser.py", "tests/unit/test_cli.py", "scripts/check_sbetool_compat.py"]
+remaining_gaps = ["Retained Python 3.11-3.13 CI evidence is pending for the delivered revision"]
+
+[[requirements]]
+id = "SBE-IR-001"
+source = "docs/SBETOOL_COMPATIBILITY.md#sbe-ir-001--complete-xml-derived-ir"
+parent_or_rationale = "Complete schema semantics and Java IR parity"
+owner = "IR model and XML-to-IR generator"
+applicability = "mandatory"
+claimed_surfaces = ["70-sbetool-accepted-upstream-fixtures"]
+closure_obligations = ["schema-metadata", "all-token-fields", "offsets", "encoded-lengths", "versions", "component-counts", "primitive-values", "descriptions", "normalization-audit"]
+implementation_state = "implemented"
+implementation_links = ["src/pysbe/ir/model.py", "src/pysbe/ir/generator.py", "src/pysbe/ir/compare.py"]
+evidence_state = "verified"
+evidence_links = ["tests/unit/test_ir.py", "scripts/check_sbetool_ir.py"]
+remaining_gaps = []
+
+[[requirements]]
+id = "SBE-IR-002"
+source = "docs/SBETOOL_COMPATIBILITY.md#sbe-ir-002--safe-java-ir-input"
+parent_or_rationale = "Java .sbeir as an equivalent schema input"
+owner = "bootstrap IR decoder"
+applicability = "mandatory"
+claimed_surfaces = ["bytes-input", "file-input"]
+closure_obligations = ["xml-equivalence", "empty-optionals", "unknown-version", "frame-truncation", "token-truncation", "malformed-length", "invalid-token-stream", "trailing-data-policy"]
+implementation_state = "implemented"
+implementation_links = ["src/pysbe/ir/decoder.py", "src/pysbe/ir/model.py"]
+evidence_state = "verified"
+evidence_links = ["tests/unit/test_ir_decoder.py", "scripts/check_sbetool_ir.py"]
+remaining_gaps = []
+
+[[requirements]]
+id = "SBE-CG-001"
+source = "docs/SBETOOL_COMPATIBILITY.md#sbe-cg-001--one-authoritative-generation-path"
+parent_or_rationale = "One semantic boundary for deterministic generation"
+owner = "IR traversal and code generator"
+applicability = "mandatory"
+claimed_surfaces = ["xml-input", "sbeir-input", "python3.11", "python3.12", "python3.13"]
+closure_obligations = ["token-validation", "input-equivalence", "deterministic-ordering", "syntax", "import", "name-collision", "migration"]
+implementation_state = "implemented"
+implementation_links = ["src/pysbe/codegen/emitter.py", "src/pysbe/codegen/generate.py", "src/pysbe/codegen/view.py", "src/pysbe/generate.py"]
+evidence_state = "partial"
+evidence_links = ["tests/unit/test_codegen.py", "tests/unit/test_generate.py", "scripts/check_sbetool_ir.py"]
+remaining_gaps = ["Retained Python 3.11-3.13 CI evidence is pending for the delivered revision"]
+
+[[requirements]]
+id = "SBE-WIRE-001"
+source = "docs/SBETOOL_COMPATIBILITY.md#sbe-wire-001--java-to-python-interoperability"
+parent_or_rationale = "Decode SbeTool wire output"
+owner = "generated decoders and runtime"
+applicability = "mandatory"
+claimed_surfaces = ["linux-java17-reference", "maintained-wire-matrix"]
+closure_obligations = ["nominal", "numeric-boundaries", "nulls", "versions", "groups", "variable-data", "endianness", "truncation", "cursor-order"]
+implementation_state = "implemented"
+implementation_links = ["src/pysbe/codegen/emitter.py", "src/pysbe/runtime", "src/pysbe/interop/java.py"]
+evidence_state = "partial"
+evidence_links = ["tests/integration/test_java_interop.py", "tests/integration/test_java_wire_matrix.py"]
+remaining_gaps = ["Retained Java 17 CI evidence is pending for the delivered revision"]
+
+[[requirements]]
+id = "SBE-WIRE-002"
+source = "docs/SBETOOL_COMPATIBILITY.md#sbe-wire-002--python-to-java-interoperability"
+parent_or_rationale = "Produce wire output accepted by Java codecs"
+owner = "generated encoders and runtime"
+applicability = "mandatory"
+claimed_surfaces = ["linux-java17-reference", "maintained-wire-matrix"]
+closure_obligations = ["nominal", "numeric-boundaries", "overflow-before-mutation", "canonical-bytes", "partial-buffer-failure"]
+implementation_state = "implemented"
+implementation_links = ["src/pysbe/codegen/emitter.py", "src/pysbe/runtime", "src/pysbe/interop/java.py"]
+evidence_state = "partial"
+evidence_links = ["tests/integration/test_java_interop.py", "tests/integration/test_java_wire_matrix.py"]
+remaining_gaps = ["Retained Java 17 CI evidence is pending for the delivered revision"]
+
+[[requirements]]
+id = "SBE-WIRE-003"
+source = "docs/SBETOOL_COMPATIBILITY.md#sbe-wire-003--header-and-version-safety"
+parent_or_rationale = "Safe routing and schema evolution"
+owner = "generated message, group, and variable-data codecs"
+applicability = "mandatory"
+claimed_surfaces = ["header-aware-wrap", "headerless-wrap", "all-generated-field-kinds"]
+closure_obligations = ["valid-header", "wrong-template", "wrong-schema", "short-header", "headerless", "before-since-version", "at-since-version", "after-since-version", "cursor-preservation"]
+implementation_state = "implemented"
+implementation_links = ["src/pysbe/codegen/emitter.py", "src/pysbe/runtime/errors.py"]
+evidence_state = "partial"
+evidence_links = ["tests/unit/test_phase5_features.py", "tests/integration/test_generated_api_contract.py"]
+remaining_gaps = ["Retained Python 3.11-3.13 CI evidence is pending for the delivered revision"]
+
+[[requirements]]
+id = "SBE-PY-001"
+source = "docs/SBETOOL_COMPATIBILITY.md#sbe-py-001--python-buffer-and-zero-copy-contract"
+parent_or_rationale = "Python-native caller-owned buffer operation"
+owner = "runtime buffer layer and generated wrappers"
+applicability = "mandatory"
+claimed_surfaces = ["bytes", "bytearray", "memoryview", "numpy", "mmap"]
+closure_obligations = ["decode-surfaces", "encode-surfaces", "contiguity", "readonly", "bounds", "lifetime", "memory-sharing", "endian-views"]
+implementation_state = "implemented"
+implementation_links = ["src/pysbe/runtime/buffer.py", "src/pysbe/runtime/primitives.py", "src/pysbe/runtime/vardata.py"]
+evidence_state = "partial"
+evidence_links = ["tests/unit/test_runtime.py", "tests/integration/test_buffer_matrix.py"]
+remaining_gaps = ["Retained Python 3.11-3.13 CI evidence is pending for the delivered revision"]
+
+[[requirements]]
+id = "SBE-PY-002"
+source = "docs/SBETOOL_COMPATIBILITY.md#sbe-py-002--idiomatic-typed-api-without-wire-loss"
+parent_or_rationale = "Idiomatic Python API with preserved SBE semantics"
+owner = "code generator and generated public API"
+applicability = "mandatory"
+claimed_surfaces = ["python3.11", "python3.12", "python3.13"]
+closure_obligations = ["canonical-names", "int-enum", "int-flag", "raw-access", "strict-text", "iterators", "exceptions", "type-hints", "docstrings", "fluent-setters", "unknown-values", "null-values"]
+implementation_state = "implemented"
+implementation_links = ["src/pysbe/codegen/emitter.py", "src/pysbe/codegen/naming.py", "docs/GENERATED_API.md"]
+evidence_state = "partial"
+evidence_links = ["tests/unit/test_codegen.py", "tests/integration/test_generated_api_contract.py"]
+remaining_gaps = ["Retained Python 3.11-3.13 CI evidence is pending for the delivered revision"]
+
+[[requirements]]
+id = "SBE-PY-003"
+source = "docs/SBETOOL_COMPATIBILITY.md#sbe-py-003--pre-10-migration-compatibility"
+parent_or_rationale = "Pre-1.0 generated API migration"
+owner = "naming, codegen, and release documentation"
+applicability = "mandatory"
+claimed_surfaces = ["generated-methods", "property-facade", "documented-migration"]
+closure_obligations = ["canonical-collision", "runtime-collision", "property-collision", "migration-documentation", "removal-policy"]
+implementation_state = "implemented"
+implementation_links = ["src/pysbe/codegen/naming.py", "src/pysbe/codegen/emitter.py", "CHANGELOG.md", "docs/GENERATED_API.md"]
+evidence_state = "partial"
+evidence_links = ["tests/unit/test_codegen.py", "tests/integration/test_generated_api_contract.py"]
+remaining_gaps = ["Retained Python 3.11-3.13 CI evidence is pending for the delivered revision"]
+
+[[requirements]]
+id = "SBE-PERF-001"
+source = "docs/SBETOOL_COMPATIBILITY.md#sbe-perf-001--maintained-performance-envelope"
+parent_or_rationale = "Prevent unobserved hot-path regression"
+owner = "benchmark harness and performance CI"
+applicability = "mandatory"
+claimed_surfaces = ["designated-linux-python3.13-benchmark-runner"]
+closure_obligations = ["warmup", "setup-separation", "all-scenarios", "allocation-copy-invariants", "noise-disposition", "baseline-promotion"]
+implementation_state = "implemented"
+implementation_links = ["benchmarks/run_benchmarks.py", "scripts/check_perf_regression.py", ".github/workflows/ci.yml"]
+evidence_state = "partial"
+evidence_links = ["benchmarks/results/baseline.json", "benchmarks/results/latest.json"]
+remaining_gaps = ["Retained revision-scoped CI benchmark evidence is pending"]
+
+[[requirements]]
+id = "SBE-DIST-001"
+source = "docs/SBETOOL_COMPATIBILITY.md#sbe-dist-001--installable-and-supportable-distribution"
+parent_or_rationale = "Releaseable parity-capable package"
+owner = "packaging, documentation, and release CI"
+applicability = "mandatory"
+claimed_surfaces = ["wheel-python3.11-3.13", "sdist-python3.11-3.13"]
+closure_obligations = ["artifact-contents", "clean-install", "public-api", "cli", "xml-generation", "sbeir-generation", "license", "notice", "version-metadata", "scope-disclosure"]
+implementation_state = "implemented"
+implementation_links = ["pyproject.toml", ".github/workflows/ci.yml", ".github/workflows/release.yml", "LICENSE", "NOTICE", "CHANGELOG.md"]
+evidence_state = "partial"
+evidence_links = [".github/workflows/ci.yml", "docs/SBETOOL_COMPATIBILITY.md"]
+remaining_gaps = ["Retained clean-install CI evidence is pending for Python 3.11-3.13"]
+
+[[gates]]
+id = "G-REF"
+requirements = ["SBE-REF-001"]
+state = "partial"
+acceptance_evidence = ["scripts/check_sbetool_compat.py"]
+
+[[gates]]
+id = "G-XML"
+requirements = ["SBE-XML-001", "SBE-XML-003"]
+state = "partial"
+acceptance_evidence = ["scripts/check_sbetool_compat.py", "tests/unit/test_parser.py"]
+
+[[gates]]
+id = "G-XI"
+requirements = ["SBE-XML-002"]
+state = "passed"
+acceptance_evidence = ["tests/compat/test_sbetool_xinclude.py", "tests/integration/test_sbetool_xinclude_java.py"]
+
+[[gates]]
+id = "G-IR"
+requirements = ["SBE-IR-001"]
+state = "passed"
+acceptance_evidence = ["scripts/check_sbetool_ir.py"]
+
+[[gates]]
+id = "G-SBEIR"
+requirements = ["SBE-IR-002"]
+state = "passed"
+acceptance_evidence = ["tests/unit/test_ir_decoder.py", "scripts/check_sbetool_ir.py"]
+
+[[gates]]
+id = "G-CODEGEN"
+requirements = ["SBE-CG-001"]
+state = "partial"
+acceptance_evidence = ["scripts/check_sbetool_ir.py", "tests/unit/test_generate.py"]
+
+[[gates]]
+id = "G-WIRE"
+requirements = ["SBE-WIRE-001", "SBE-WIRE-002", "SBE-WIRE-003"]
+state = "partial"
+acceptance_evidence = ["tests/integration/test_java_wire_matrix.py", "tests/integration/test_generated_api_contract.py"]
+
+[[gates]]
+id = "G-PYAPI"
+requirements = ["SBE-PY-001", "SBE-PY-002", "SBE-PY-003"]
+state = "partial"
+acceptance_evidence = ["tests/integration/test_buffer_matrix.py", "tests/integration/test_generated_api_contract.py"]
+
+[[gates]]
+id = "G-PERF"
+requirements = ["SBE-PERF-001"]
+state = "partial"
+acceptance_evidence = ["benchmarks/run_benchmarks.py", "scripts/check_perf_regression.py"]
+
+[[gates]]
+id = "G-DIST"
+requirements = ["SBE-DIST-001"]
+state = "partial"
+acceptance_evidence = [".github/workflows/ci.yml", "LICENSE", "NOTICE"]

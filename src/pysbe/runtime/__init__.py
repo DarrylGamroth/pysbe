@@ -14,6 +14,7 @@ from pysbe.runtime.errors import (
     BufferBoundsError,
     BufferTypeError,
     CursorStateError,
+    HeaderValidationError,
     SbeRuntimeError,
 )
 from pysbe.runtime.flyweight import (
@@ -46,6 +47,7 @@ __all__ = [
     "CursorStateError",
     "Flyweight",
     "GroupFlyweight",
+    "HeaderValidationError",
     "MessageFlyweight",
     "PositionPointer",
     "SbeRuntimeError",

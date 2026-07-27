@@ -5,7 +5,7 @@ from __future__ import annotations
 import struct
 
 from pysbe.runtime.buffer import BufferLike, ensure_capacity, slice_view, to_memoryview
-from pysbe.runtime.primitives import primitive_size, read_primitive, write_primitive
+from pysbe.runtime.primitives import primitive_size, read_primitive
 
 
 def read_vardata_fast(
@@ -51,10 +51,10 @@ def write_vardata_fast(
         else to_memoryview(data, writable=False)
     )
     length = len(source)
-    ensure_capacity(target, position, length_size)
-    length_struct.pack_into(target, position, length)
+    encoded_length = length_struct.pack(length)
     data_offset = position + length_size
-    ensure_capacity(target, data_offset, length)
+    ensure_capacity(target, position, length_size + length)
+    target[position:data_offset] = encoded_length
     target[data_offset : data_offset + length] = source
     return data_offset + length
 
@@ -89,9 +89,15 @@ def write_vardata(
     source = to_memoryview(data, writable=False)
     length = len(source)
 
-    write_primitive(target, position, length_type, length, byte_order=byte_order)
     length_size = primitive_size(length_type)
+    prefix = ("<" if byte_order == "littleEndian" else ">") + {
+        "uint8": "B",
+        "uint16": "H",
+        "uint32": "I",
+    }[length_type]
+    encoded_length = struct.pack(prefix, length)
     data_offset = position + length_size
-    ensure_capacity(target, data_offset, length)
+    ensure_capacity(target, position, length_size + length)
+    target[position:data_offset] = encoded_length
     target[data_offset : data_offset + length] = source
     return data_offset + length

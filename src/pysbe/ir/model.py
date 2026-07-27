@@ -65,6 +65,15 @@ class PrimitiveType(StrEnum):
 
 
 @dataclass
+class PrimitiveValue:
+    """Typed scalar or byte-array value attached to an IR encoding."""
+
+    value: int | float | bytes
+    size: int
+    character_encoding: str | None = None
+
+
+@dataclass
 class Encoding:
     """Encoding metadata attached to tokens."""
 
@@ -72,6 +81,13 @@ class Encoding:
     presence: Presence = Presence.REQUIRED
     byte_order: str = "littleEndian"
     semantic_type: str | None = None
+    min_value: PrimitiveValue | None = None
+    max_value: PrimitiveValue | None = None
+    null_value: PrimitiveValue | None = None
+    const_value: PrimitiveValue | None = None
+    character_encoding: str | None = None
+    epoch: str | None = None
+    time_unit: str | None = None
 
 
 @dataclass
@@ -87,6 +103,8 @@ class IrToken:
     component_token_count: int = 1
     referenced_name: str | None = None
     description: str = ""
+    package_name: str | None = None
+    deprecated: int = 0
     encoding: Encoding = field(default_factory=Encoding)
 
 
@@ -103,6 +121,8 @@ class IrSchema:
     types_by_name: dict[str, list[IrToken]]
     namespace_name: str | None = None
     semantic_version: str = ""
+    description: str = ""
+    namespaces: tuple[str, ...] = ()
 
     def message(self, message_id: int) -> list[IrToken] | None:
         """Return token stream for a message id."""
@@ -118,4 +138,3 @@ class IrSchema:
         """Return token stream for a named type."""
 
         return self.types_by_name.get(name)
-

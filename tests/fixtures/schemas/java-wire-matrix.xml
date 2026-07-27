@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<messageSchema package="pysbe.wire" id="88" version="2" byteOrder="littleEndian">
+  <types>
+    <composite name="messageHeader">
+      <type name="blockLength" primitiveType="uint16"/>
+      <type name="templateId" primitiveType="uint16"/>
+      <type name="schemaId" primitiveType="uint16"/>
+      <type name="version" primitiveType="uint16"/>
+    </composite>
+    <composite name="groupSizeEncoding">
+      <type name="blockLength" primitiveType="uint16"/>
+      <type name="numInGroup" primitiveType="uint16"/>
+    </composite>
+    <composite name="VarString">
+      <type name="length" primitiveType="uint16"/>
+      <type name="varData" primitiveType="char" length="0" characterEncoding="UTF-8"/>
+    </composite>
+    <enum name="Side" encodingType="uint8">
+      <validValue name="Buy">1</validValue>
+      <validValue name="Sell">2</validValue>
+    </enum>
+    <set name="Flags" encodingType="uint8">
+      <choice name="Urgent">0</choice>
+      <choice name="Hidden">2</choice>
+    </set>
+    <type name="Code" primitiveType="char" length="4" characterEncoding="US-ASCII"/>
+  </types>
+  <message name="Order" id="7">
+    <field name="sequence" id="1" type="uint64"/>
+    <field name="side" id="2" type="Side"/>
+    <field name="flags" id="3" type="Flags"/>
+    <field name="code" id="4" type="Code"/>
+    <field name="future" id="5" type="uint32" sinceVersion="2"/>
+    <group name="items" id="10">
+      <field name="quantity" id="1" type="int32"/>
+      <data name="note" id="2" type="VarString"/>
+    </group>
+    <data name="text" id="20" type="VarString"/>
+  </message>
+</messageSchema>

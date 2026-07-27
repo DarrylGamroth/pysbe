@@ -342,6 +342,11 @@ def test_generated_default_accessors_reuse_wrappers(tmp_path: Path) -> None:
     engine_cached_2 = enc.engine()
     assert engine_cached_1 is engine_cached_2
 
+    before_overflow = buffer[:]
+    with pytest.raises(struct.error):
+        enc.legs_begin(65_536)
+    assert buffer == before_overflow
+
     legs_cached_1 = enc.legs_begin(1)
     legs_cached_1.next().px_set(1)
     enc.rewind()

@@ -7,8 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from pysbe.codegen import generate_from_schema
-from pysbe.ir import generate_ir
+from pysbe.codegen import generate_from_ir
+from pysbe.ir import decode_ir, generate_ir
 from pysbe.parser import parse_schema
 
 
@@ -46,6 +46,7 @@ def generate(
     validate: bool = True,
     warnings_fatal: bool = False,
     suppress_warnings: bool = False,
+    xinclude: bool = False,
     overwrite: bool = False,
 ) -> GeneratedArtifact:
     """Generate Python codec module from an SBE schema."""
@@ -56,14 +57,15 @@ def generate(
         validate=validate,
         warnings_fatal=warnings_fatal,
         suppress_warnings=suppress_warnings,
+        xinclude=xinclude,
     )
     resolved_module_name = (
         _sanitize_identifier(module_name)
         if module_name
         else _derive_module_name(schema_def.package_name, schema)
     )
-    resolved_module_name, output_path, _ = generate_from_schema(
-        schema_def,
+    resolved_module_name, output_path, _ = generate_from_ir(
+        generate_ir(schema_def),
         output_dir=output_dir,
         module_name=resolved_module_name,
         pythonic_properties=pythonic_properties,
@@ -77,11 +79,50 @@ def generate(
     )
 
 
-def generate_ir_file(schema_path: str | Path) -> dict[str, Any]:
+def generate_from_sbeir(
+    ir_path: str | Path,
+    output_dir: str | Path,
+    module_name: str | None = None,
+    pythonic_properties: bool = False,
+    overwrite: bool = False,
+) -> GeneratedArtifact:
+    """Generate a Python codec module from a Java ``.sbeir`` file."""
+
+    source = Path(ir_path)
+    ir = decode_ir(source)
+    resolved_module_name = (
+        _sanitize_identifier(module_name)
+        if module_name
+        else _derive_module_name(ir.package_name, source)
+    )
+    resolved_module_name, output_path, _ = generate_from_ir(
+        ir,
+        output_dir=output_dir,
+        module_name=resolved_module_name,
+        pythonic_properties=pythonic_properties,
+        overwrite=overwrite,
+    )
+    return GeneratedArtifact(resolved_module_name, source, output_path)
+
+
+def generate_ir_file(
+    schema_path: str | Path,
+    *,
+    validate: bool = True,
+    warnings_fatal: bool = False,
+    suppress_warnings: bool = False,
+    xinclude: bool = False,
+) -> dict[str, Any]:
     """Return schema IR summary for tooling and CLI output."""
 
     schema = Path(schema_path)
-    schema_def = parse_schema(schema)
+    schema_def = parse_schema(
+        schema,
+        validate=validate,
+        warnings_fatal=warnings_fatal,
+        suppress_warnings=suppress_warnings,
+        xinclude=xinclude,
+    )
     schema_ir = generate_ir(schema_def)
 
     return {

@@ -11,7 +11,7 @@ import numpy.typing as npt
 
 from pysbe.runtime.errors import BufferBoundsError, BufferTypeError
 
-BufferLike = bytearray | bytes | memoryview | npt.NDArray[np.generic]
+BufferLike = bytearray | bytes | memoryview | npt.NDArray[np.generic] | Any
 BOUNDS_CHECKS_ENABLED = os.getenv("PYSBE_BOUNDS_CHECKS", "1") not in {"0", "false", "False"}
 
 
@@ -42,20 +42,29 @@ def to_memoryview(buffer: BufferLike, *, writable: bool = False) -> memoryview:
     """Adapt buffer-protocol value to a `memoryview` of bytes."""
 
     if isinstance(buffer, memoryview):
-        if buffer.ndim == 1 and buffer.itemsize == 1 and buffer.format == "B":
-            view = buffer
-        else:
-            view = buffer.cast("B")
+        try:
+            view = (
+                buffer
+                if buffer.ndim == 1 and buffer.itemsize == 1 and buffer.format == "B"
+                else buffer.cast("B")
+            )
+        except (TypeError, ValueError) as exc:
+            raise BufferTypeError("buffer must be C-contiguous") from exc
     elif isinstance(buffer, np.ndarray):
         if not buffer.flags["C_CONTIGUOUS"]:
             raise BufferTypeError("numpy buffer must be C-contiguous")
         array_uint8: npt.NDArray[np.uint8] = buffer.view(np.uint8).reshape(-1)
         view = array_uint8.data.cast("B")
-    elif isinstance(buffer, (bytearray, bytes)):
-        view = memoryview(buffer).cast("B")
     else:
-        raise BufferTypeError(f"unsupported buffer type: {type(buffer)!r}")
+        try:
+            view = memoryview(buffer).cast("B")
+        except (TypeError, ValueError) as exc:
+            raise BufferTypeError(
+                f"unsupported or non-contiguous buffer: {type(buffer)!r}"
+            ) from exc
 
+    if not view.c_contiguous:
+        raise BufferTypeError("buffer must be C-contiguous")
     if writable and view.readonly:
         raise BufferTypeError("buffer is read-only, writable buffer required")
     return view

@@ -1,11 +1,14 @@
-"""Generate Python codec source from parsed schema."""
+"""Generate Python codec source from canonical SBE IR."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
 from pysbe.codegen.naming import class_name, sanitize_identifier
-from pysbe.parser import FieldDef, MessageDef, SchemaDef, TypeDef
+from pysbe.codegen.view import FieldDef, MessageDef, SchemaView, TypeDef, schema_view_from_ir
+from pysbe.ir import IrSchema
+
+SchemaDef = SchemaView
 
 PRIMITIVE_SIZE: dict[str, int] = {
     "char": 1,
@@ -103,6 +106,32 @@ class PropertySpec:
     writable: bool
 
 
+def _append_docstring(lines: list[str], text: str, *, indent: int = 8) -> None:
+    """Append a safely quoted generated docstring."""
+
+    lines.append(f"{' ' * indent}{text!r}")
+
+
+def _description_or_default(description: str, default: str) -> str:
+    normalized = " ".join(description.split())
+    return normalized if normalized else default
+
+
+def _field_context(field: FieldDef, type_name: str, meta: FieldMeta) -> str:
+    description = _description_or_default(
+        field.description,
+        f"Access the SBE {field.kind} `{field.name}`.",
+    )
+    identifier = f", id {field.id}" if field.id >= 0 else ""
+    details = (
+        f"SBE name `{field.name}`{identifier}; type `{type_name}`; "
+        f"presence `{meta.presence}`; sinceVersion {meta.since_version}"
+    )
+    if field.deprecated > 0:
+        details += f"; deprecated since version {field.deprecated}"
+    return f"{description}\n\n{details}."
+
+
 def _method_name(name: str) -> str:
     return sanitize_identifier(name)
 
@@ -140,8 +169,12 @@ def _field_accessor_method_names(schema: SchemaDef, field: FieldDef, *, encoder:
     resolved = _resolve_type(schema, field.type_name)
     if resolved.kind in {"primitive", "enum", "set"} and resolved.length == 1:
         names = [method]
+        if resolved.kind in {"enum", "set"}:
+            names.append(f"{method}_raw")
         if encoder:
             names.append(f"{method}_set")
+            if resolved.kind in {"enum", "set"}:
+                names.append(f"{method}_set_raw")
         if resolved.kind == "set":
             names.append(f"{method}_has")
         if field.type_name in schema.types_by_name:
@@ -211,7 +244,11 @@ def _resolve_type(schema: SchemaDef, type_name: str) -> ResolvedType:
     size = 0
     for member in type_def.members:
         member_type = _resolve_type(schema, member.type_name)
-        size += member_type.encoded_length * member.length
+        member_offset = member.offset if member.offset >= 0 else size
+        size = max(
+            size,
+            member_offset + member_type.encoded_length * member.length,
+        )
     return ResolvedType(
         kind="composite",
         name=type_name,
@@ -264,7 +301,9 @@ def _emit_fields_facade(lines: list[str], specs: list[PropertySpec]) -> None:
     lines.extend(
         [
             "    class _Fields:",
+            "        \"\"\"Property-style facade for scalar fixed fields.\"\"\"",
             "        def __init__(self, owner):",
+            "            \"\"\"Bind the facade to its owning codec flyweight.\"\"\"",
             "            self._owner = owner",
             "",
         ]
@@ -272,6 +311,11 @@ def _emit_fields_facade(lines: list[str], specs: list[PropertySpec]) -> None:
     for spec in specs:
         lines.append("        @property")
         lines.append(f"        def {spec.name}(self):")
+        _append_docstring(
+            lines,
+            f"Return `{spec.name}` through the canonical accessor.",
+            indent=12,
+        )
         lines.append(f"            return self._owner.{spec.name}()")
         lines.append("")
         if spec.writable:
@@ -284,6 +328,7 @@ def _emit_fields_facade(lines: list[str], specs: list[PropertySpec]) -> None:
         [
             "    @property",
             "    def fields(self):",
+            "        \"\"\"Return the cached scalar-field property facade.\"\"\"",
             "        if self._fields is None:",
             "            self._fields = self._Fields(self)",
             "        return self._fields",
@@ -316,8 +361,12 @@ def _container_layout(schema: SchemaDef, fields: tuple[FieldDef, ...]) -> Contai
             break
         if field.type_name is None:
             raise ValueError(f"field {field.name!r} missing type")
-        fixed_fields.append((field, offset))
-        offset += _resolve_type(schema, field.type_name).encoded_length
+        field_offset = field.computed_offset if field.computed_offset >= 0 else offset
+        fixed_fields.append((field, field_offset))
+        offset = max(
+            offset,
+            field_offset + _resolve_type(schema, field.type_name).encoded_length,
+        )
     return ContainerLayout(fixed_fields=fixed_fields, block_length=offset)
 
 
@@ -330,8 +379,9 @@ def _composite_member_layout(
     for member in type_def.members:
         resolved = _resolve_type(schema, member.type_name)
         size = resolved.encoded_length * member.length
-        layout.append((member.name, member.type_name, member.length, offset))
-        offset += size
+        member_offset = member.offset if member.offset >= 0 else offset
+        layout.append((member.name, member.type_name, member.length, member_offset))
+        offset = max(offset, member_offset + size)
     return layout
 
 
@@ -358,19 +408,45 @@ def _var_data_length_type(schema: SchemaDef, type_name: str) -> str:
     return length_member.primitive_type
 
 
+def _var_data_character_encoding(schema: SchemaDef, type_name: str) -> str:
+    type_def = schema.types_by_name[type_name]
+    if type_def.kind != "composite" or len(type_def.members) < 2:
+        raise ValueError(f"var-data type {type_name!r} must be a composite")
+    data_type = schema.types_by_name[type_def.members[1].type_name]
+    return data_type.character_encoding or "UTF-8"
+
+
 def _emit_enum_and_set_types(schema: SchemaDef) -> str:
     lines: list[str] = []
     for type_def in sorted(schema.types_by_name.values(), key=lambda item: item.name):
         type_class = class_name(type_def.name)
         if type_def.kind == "enum":
-            lines.append(f"class {type_class}:")
+            lines.append(f"class {type_class}(IntEnum):")
+            description = _description_or_default(
+                type_def.description,
+                f"Values for the SBE enum `{type_def.name}`.",
+            )
+            _append_docstring(
+                lines,
+                f"{description}\n\nEncoded as `{type_def.primitive_type}`.",
+                indent=4,
+            )
             if not type_def.enum_values:
                 lines.append("    pass")
             for value in type_def.enum_values:
                 lines.append(f"    {sanitize_identifier(value.name).upper()} = {value.value}")
             lines.append("")
         elif type_def.kind == "set":
-            lines.append(f"class {type_class}:")
+            lines.append(f"class {type_class}(IntFlag):")
+            description = _description_or_default(
+                type_def.description,
+                f"Flags for the SBE bit set `{type_def.name}`.",
+            )
+            _append_docstring(
+                lines,
+                f"{description}\n\nEncoded as `{type_def.primitive_type}`.",
+                indent=4,
+            )
             if not type_def.set_choices:
                 lines.append("    pass")
             for choice in type_def.set_choices:
@@ -382,11 +458,15 @@ def _emit_enum_and_set_types(schema: SchemaDef) -> str:
 def _emit_scalar_accessor(
     lines: list[str],
     *,
+    field: FieldDef,
+    type_name: str,
     method: str,
     offset_expr: str,
     primitive_type: str,
     meta: FieldMeta,
     encoder: bool,
+    value_class: str | None = None,
+    value_kind: str | None = None,
 ) -> None:
     const_literal = _python_value_literal(meta.const_value, primitive_type)
     min_literal = _python_value_literal(meta.min_value, primitive_type)
@@ -394,8 +474,16 @@ def _emit_scalar_accessor(
     null_literal = _not_present_literal(meta, primitive_type)
     struct_symbol = _struct_symbol(primitive_type)
     size = PRIMITIVE_SIZE[primitive_type]
+    context = _field_context(field, type_name, meta)
 
-    lines.append(f"    def {method}(self):")
+    raw_method = f"{method}_raw" if value_class is not None else method
+    lines.append(f"    def {raw_method}(self) -> int | float:")
+    raw_description = (
+        f"Return the raw integer encoding for `{field.name}`."
+        if value_class is not None
+        else f"Return the value of `{field.name}`."
+    )
+    _append_docstring(lines, f"{raw_description}\n\n{context}")
     if meta.since_version > 0:
         lines.append(f"        if self.acting_version < {meta.since_version}:")
         lines.append(f"            return {null_literal}")
@@ -406,16 +494,38 @@ def _emit_scalar_accessor(
         lines.append(f"            ensure_capacity(self.buffer, {offset_expr}, {size})")
         lines.append(f"        return {struct_symbol}.unpack_from(self.buffer, {offset_expr})[0]")
     lines.append("")
+    if value_class is not None:
+        return_type = (
+            f"{value_class} | int" if value_kind == "enum" else value_class
+        )
+        lines.append(f"    def {method}(self) -> {return_type}:")
+        typed_description = (
+            f"Return `{field.name}` as `{value_class}` when known, otherwise `int`."
+            if value_kind == "enum"
+            else f"Return `{field.name}` as `{value_class}`."
+        )
+        _append_docstring(lines, f"{typed_description}\n\n{context}")
+        lines.append(f"        value = self.{raw_method}()")
+        if value_kind == "enum":
+            lines.append("        try:")
+            lines.append(f"            return {value_class}(value)")
+            lines.append("        except ValueError:")
+            lines.append("            return value")
+        else:
+            lines.append(f"        return {value_class}(value)")
+        lines.append("")
 
     if meta.presence == "optional":
         lines.append(f"    def {method}_is_null(self):")
-        lines.append(f"        value = self.{method}()")
+        _append_docstring(lines, f"Return whether `{field.name}` contains its null value.")
+        lines.append(f"        value = self.{raw_method}()")
         if primitive_type in {"float", "double"}:
             lines.append("        return np.isnan(value)")
         else:
             lines.append(f"        return value == {null_literal}")
         lines.append("")
         lines.append(f"    def {method}_or_none(self):")
+        _append_docstring(lines, f"Return `{field.name}` or `None` when it is null.")
         lines.append(f"        value = self.{method}()")
         lines.append(f"        return None if self.{method}_is_null() else value")
         lines.append("")
@@ -423,7 +533,11 @@ def _emit_scalar_accessor(
     if not encoder:
         return
 
-    lines.append(f"    def {method}_set(self, value):")
+    lines.append(f"    def {method}_set(self, value) -> Self:")
+    _append_docstring(
+        lines,
+        f"Set `{field.name}` and return this encoder for fluent chaining.\n\n{context}",
+    )
     if meta.since_version > 0:
         lines.append(f"        if self.acting_version < {meta.since_version}:")
         lines.append("            raise ValueError('field not present in acting version')")
@@ -434,6 +548,8 @@ def _emit_scalar_accessor(
     if meta.presence == "optional":
         lines.append("        if value is None:")
         lines.append(f"            value = {null_literal}")
+    if value_class is not None:
+        lines.append("        value = int(value)")
     if min_literal is not None:
         lines.append(f"        if value < {min_literal}:")
         lines.append("            raise ValueError('value below minValue')")
@@ -443,20 +559,39 @@ def _emit_scalar_accessor(
     lines.append("        if BOUNDS_CHECKS_ENABLED:")
     lines.append(f"            ensure_capacity(self.buffer, {offset_expr}, {size})")
     lines.append(f"        {struct_symbol}.pack_into(self.buffer, {offset_expr}, value)")
+    lines.append("        return self")
     lines.append("")
+    if value_class is not None:
+        lines.append(f"    def {method}_set_raw(self, value) -> Self:")
+        _append_docstring(
+            lines,
+            f"Set the raw integer encoding for `{field.name}` and return this encoder.",
+        )
+        lines.append(f"        return self.{method}_set(value)")
+        lines.append("")
 
 
 def _emit_primitive_array_accessor(
     lines: list[str],
     *,
+    field: FieldDef,
+    type_name: str,
     method: str,
     offset_expr: str,
     primitive_type: str,
     length: int,
     meta: FieldMeta,
     encoder: bool,
+    character_encoding: str | None = None,
 ) -> None:
-    lines.append(f"    def {method}(self):")
+    context = _field_context(field, type_name, meta)
+    lines.append(f"    def {method}(self) -> np.ndarray:")
+    mutability = "writable" if encoder else "read-only"
+    _append_docstring(
+        lines,
+        f"Return `{field.name}` as a zero-copy {mutability} NumPy view "
+        f"with {length} elements.\n\n{context}",
+    )
     if meta.since_version > 0:
         lines.append(f"        if self.acting_version < {meta.since_version}:")
         lines.append(f"            return np.empty(0, dtype={NUMPY_DTYPE_LITERAL[primitive_type]})")
@@ -467,27 +602,55 @@ def _emit_primitive_array_accessor(
     )
     lines.append("")
     if encoder:
-        lines.append(f"    def {method}_set(self, values):")
+        lines.append(f"    def {method}_set(self, values) -> Self:")
+        _append_docstring(
+            lines,
+            f"Copy exactly {length} values into `{field.name}` and return this encoder."
+            f"\n\n{context}",
+        )
         if meta.since_version > 0:
             lines.append(f"        if self.acting_version < {meta.since_version}:")
             lines.append("            raise ValueError('field not present in acting version')")
         lines.append(f"        target = self.{method}()")
-        lines.append("        np.copyto(target, np.asarray(values, dtype=target.dtype))")
+        lines.append("        source = np.asarray(values, dtype=target.dtype)")
+        lines.append(f"        if source.ndim != 1 or source.size != {length}:")
+        lines.append(
+            f"            raise ValueError('array field requires exactly {length} values')"
+        )
+        lines.append("        np.copyto(target, source)")
+        lines.append("        return self")
         lines.append("")
         if primitive_type == "char":
-            lines.append(f"    def {method}_set_str(self, text):")
-            lines.append("        encoded = text.encode('ascii', errors='ignore')")
-            lines.append(f"        trimmed = encoded[:{length}]")
-            lines.append(f"        padded = trimmed + b'\\x00' * ({length} - len(trimmed))")
+            encoding = character_encoding or "US-ASCII"
+            lines.append(f"    def {method}_set_str(self, text: str) -> Self:")
+            _append_docstring(
+                lines,
+                f"Encode `{field.name}` as strict {encoding} text, NUL-pad it to "
+                f"{length} bytes, and return this encoder.",
+            )
+            lines.append(f"        encoded = text.encode({encoding!r}, errors='strict')")
+            lines.append(f"        if len(encoded) > {length}:")
+            lines.append(
+                f"            raise ValueError('encoded text exceeds fixed length {length}')"
+            )
+            lines.append(f"        padded = encoded + b'\\x00' * ({length} - len(encoded))")
             lines.append(f"        self.{method}_set(np.frombuffer(padded, dtype=np.uint8))")
+            lines.append("        return self")
             lines.append("")
     if primitive_type == "char":
-        lines.append(f"    def {method}_as_str(self):")
+        encoding = character_encoding or "US-ASCII"
+        lines.append(f"    def {method}_as_str(self) -> str:")
+        _append_docstring(
+            lines,
+            f"Decode `{field.name}` as strict {encoding} text and strip trailing NULs.",
+        )
         lines.append(f"        value = self.{method}()")
         if meta.since_version > 0:
             lines.append(f"        if self.acting_version < {meta.since_version}:")
             lines.append("            return ''")
-        lines.append("        return bytes(value).decode('ascii', errors='ignore').rstrip('\\x00')")
+        lines.append(
+            f"        return bytes(value).decode({encoding!r}, errors='strict').rstrip('\\x00')"
+        )
         lines.append("")
 
 
@@ -512,14 +675,26 @@ def _emit_field_accessor(
         assert resolved.primitive_type is not None
         _emit_scalar_accessor(
             lines,
+            field=field,
+            type_name=field.type_name,
             method=method,
             offset_expr=offset_expr,
             primitive_type=resolved.primitive_type,
             meta=meta,
             encoder=encoder,
+            value_class=(
+                class_name(type_def.name)
+                if resolved.kind in {"enum", "set"}
+                else None
+            ),
+            value_kind=resolved.kind,
         )
         if resolved.kind == "set":
             lines.append(f"    def {method}_has(self, flag):")
+            _append_docstring(
+                lines,
+                f"Return whether `{field.name}` contains the requested flag.",
+            )
             lines.append(f"        value = self.{method}()")
             lines.append("        return bool(value & flag)")
             lines.append("")
@@ -529,12 +704,15 @@ def _emit_field_accessor(
         assert resolved.primitive_type is not None
         _emit_primitive_array_accessor(
             lines,
+            field=field,
+            type_name=field.type_name,
             method=method,
             offset_expr=offset_expr,
             primitive_type=resolved.primitive_type,
             length=resolved.length,
             meta=meta,
             encoder=encoder,
+            character_encoding=type_def.character_encoding,
         )
         return
 
@@ -543,6 +721,11 @@ def _emit_field_accessor(
         nested_class = f"{class_name(field.type_name)}{suffix}"
         cache_attr = _cache_attr(method)
         lines.append(f"    def {method}(self):")
+        _append_docstring(
+            lines,
+            f"Return the reusable `{nested_class}` flyweight for `{field.name}`."
+            f"\n\n{_field_context(field, field.type_name, meta)}",
+        )
         if meta.since_version > 0:
             lines.append(f"        if self.acting_version < {meta.since_version}:")
             lines.append("            return None")
@@ -575,27 +758,46 @@ def _emit_data_accessor(
     meta = _field_meta(schema, field, type_def)
     method = _method_name(field.name)
     length_type = _var_data_length_type(schema, field.type_name)
+    character_encoding = _var_data_character_encoding(schema, field.type_name)
+    context = _field_context(field, field.type_name, meta)
 
     if encoder:
         length_struct = _struct_symbol(length_type)
         length_size = PRIMITIVE_SIZE[length_type]
-        lines.append(f"    def {method}_set(self, data):")
+        lines.append(
+            f"    def {method}_set("
+            "self, data: str | bytes | bytearray | memoryview) -> Self:"
+        )
+        _append_docstring(
+            lines,
+            f"Write `{field.name}` as strict {character_encoding} text or raw bytes, "
+            f"advance the shared cursor, and return this encoder.\n\n{context}",
+        )
         if meta.since_version > 0:
             lines.append(f"        if self.acting_version < {meta.since_version}:")
             lines.append("            raise ValueError('field not present in acting version')")
-        lines.append("        payload = data.encode('utf-8') if isinstance(data, str) else data")
+        lines.append(
+            f"        payload = data.encode({character_encoding!r}, errors='strict') "
+            "if isinstance(data, str) else data"
+        )
         lines.append(
             "        next_pos = write_vardata_fast("
             f"self.buffer, self.position_ptr.value, payload, length_struct={length_struct}, "
             f"length_size={length_size})"
         )
         lines.append("        self.position_ptr.value = next_pos")
+        lines.append("        return self")
         lines.append("")
         return
 
     length_struct = _struct_symbol(length_type)
     length_size = PRIMITIVE_SIZE[length_type]
-    lines.append(f"    def {method}(self):")
+    lines.append(f"    def {method}(self) -> memoryview:")
+    _append_docstring(
+        lines,
+        f"Return `{field.name}` as a zero-copy read-only view and advance the "
+        f"shared cursor.\n\n{context}",
+    )
     if meta.since_version > 0:
         lines.append(f"        if self.acting_version < {meta.since_version}:")
         lines.append("            return memoryview(b'')")
@@ -607,11 +809,19 @@ def _emit_data_accessor(
     lines.append("        self.position_ptr.value = next_pos")
     lines.append("        return data")
     lines.append("")
-    lines.append(f"    def {method}_as_str(self):")
+    lines.append(f"    def {method}_as_str(self) -> str:")
+    _append_docstring(
+        lines,
+        f"Decode `{field.name}` as strict {character_encoding} text and advance "
+        "the shared cursor.",
+    )
     if meta.since_version > 0:
         lines.append(f"        if self.acting_version < {meta.since_version}:")
         lines.append("            return ''")
-    lines.append(f"        return bytes(self.{method}()).decode('utf-8', errors='ignore')")
+    lines.append(
+        f"        return bytes(self.{method}()).decode("
+        f"{character_encoding!r}, errors='strict')"
+    )
     lines.append("")
 
 
@@ -634,6 +844,21 @@ def _emit_group_codecs(
     dec_name = _group_class_name(prefix, group_field.name, encoder=False)
     dim_block_type, dim_count_type, _, dim_size = _dimension_spec(schema, group_field.type_name)
     layout = _container_layout(schema, group_field.children)
+    group_meta = _field_meta(
+        schema,
+        group_field,
+        schema.types_by_name[group_field.type_name],
+    )
+    group_context = _field_context(group_field, group_field.type_name, group_meta)
+    group_description = _description_or_default(
+        group_field.description,
+        f"Generated flyweight for the `{group_field.name}` repeating group.",
+    )
+    iterator_note = (
+        "Iteration advances the shared message cursor and reuses one mutable entry "
+        "flyweight. Consume entry data before advancing and do not retain entries."
+    )
+    group_doc = f"{group_description}\n\n{iterator_note}\n\n{group_context}"
 
     enc_methods: list[str] = []
     dec_methods: list[str] = []
@@ -685,8 +910,10 @@ def _emit_group_codecs(
 
     enc_lines = [
         f"class {enc_name}:",
+        f"    {group_doc!r}",
         f"    BLOCK_LENGTH = {layout.block_length}",
         "    def __init__(self, buffer, position_ptr, count, acting_version=SCHEMA_VERSION):",
+        "        \"\"\"Bind this group encoder to a buffer and shared cursor.\"\"\"",
         "        self.buffer = to_memoryview(buffer, writable=True)",
         "        self.position_ptr = position_ptr",
         "        self.count = int(count)",
@@ -697,6 +924,7 @@ def _emit_group_codecs(
         *[f"        self.{attr} = None" for attr in cache_attrs],
         "",
         "    def reset(self, buffer, position_ptr, count, acting_version=SCHEMA_VERSION):",
+        "        \"\"\"Rebind and rewind this reusable group encoder.\"\"\"",
         "        self.buffer = to_memoryview(buffer, writable=True)",
         "        self.position_ptr = position_ptr",
         "        self.count = int(count)",
@@ -706,6 +934,7 @@ def _emit_group_codecs(
         "        return self",
         "",
         "    def next(self):",
+        "        \"\"\"Advance to and return the next reusable group entry flyweight.\"\"\"",
         "        if self.index >= self.count:",
         "            raise StopIteration('group cursor exhausted')",
         "        self.entry_offset = self.position_ptr.value",
@@ -749,6 +978,12 @@ def _emit_group_codecs(
             method = _method_name(child.name)
             cache_attr = _cache_attr(method)
             enc_lines.append(f"    def {method}_begin(self, count):")
+            _append_docstring(
+                enc_lines,
+                f"Begin `{child.name}` with `count` entries and return its reusable "
+                f"encoder iterator.\n\n"
+                f"{_field_context(child, child.type_name, child_meta)}\n\n{iterator_note}",
+            )
             if child_meta.since_version > 0:
                 enc_lines.append(f"        if self.acting_version < {child_meta.since_version}:")
                 enc_lines.append(
@@ -760,12 +995,19 @@ def _emit_group_codecs(
                 f"            ensure_capacity(self.buffer, position, {child_dim_size})"
             )
             enc_lines.append(
-                f"        {child_block_struct}.pack_into(self.buffer, position, "
+                f"        encoded_block_length = {child_block_struct}.pack("
                 f"{child_layout.block_length})"
             )
             enc_lines.append(
-                f"        {child_count_struct}.pack_into("
-                f"self.buffer, position + {PRIMITIVE_SIZE[child_block_type]}, count)"
+                f"        encoded_count = {child_count_struct}.pack(count)"
+            )
+            enc_lines.append(
+                f"        self.buffer[position:position + "
+                f"{PRIMITIVE_SIZE[child_block_type]}] = encoded_block_length"
+            )
+            enc_lines.append(
+                f"        self.buffer[position + {PRIMITIVE_SIZE[child_block_type]}:"
+                f"position + {child_dim_size}] = encoded_count"
             )
             enc_lines.append(f"        self.position_ptr.value = position + {child_dim_size}")
             enc_lines.append(f"        cached = self.{cache_attr}")
@@ -787,10 +1029,12 @@ def _emit_group_codecs(
 
     dec_lines = [
         f"class {dec_name}:",
+        f"    {group_doc!r}",
         "    def __init__(",
         "        self, buffer, position_ptr, count, block_length,",
         "        acting_version=SCHEMA_VERSION",
         "    ):",
+        "        \"\"\"Bind this group decoder to a buffer and shared cursor.\"\"\"",
         "        self.buffer = to_memoryview(buffer, writable=False)",
         "        self.position_ptr = position_ptr",
         "        self.count = int(count)",
@@ -805,6 +1049,7 @@ def _emit_group_codecs(
         "        self, buffer, position_ptr, count, block_length,",
         "        acting_version=SCHEMA_VERSION",
         "    ):",
+        "        \"\"\"Rebind and rewind this reusable group decoder.\"\"\"",
         "        self.buffer = to_memoryview(buffer, writable=False)",
         "        self.position_ptr = position_ptr",
         "        self.count = int(count)",
@@ -815,6 +1060,7 @@ def _emit_group_codecs(
         "        return self",
         "",
         "    def __next__(self):",
+        "        \"\"\"Advance to and return the next reusable group entry flyweight.\"\"\"",
         "        if self.index >= self.count:",
         "            raise StopIteration",
         "        self.entry_offset = self.position_ptr.value",
@@ -857,6 +1103,12 @@ def _emit_group_codecs(
             method = _method_name(child.name)
             cache_attr = _cache_attr(method)
             dec_lines.append(f"    def {method}(self):")
+            _append_docstring(
+                dec_lines,
+                f"Return the reusable decoder iterator for nested group `{child.name}` "
+                f"and advance the shared cursor.\n\n"
+                f"{_field_context(child, child.type_name, child_meta)}\n\n{iterator_note}",
+            )
             if child_meta.since_version > 0:
                 dec_lines.append(f"        if self.acting_version < {child_meta.since_version}:")
                 dec_lines.append(
@@ -945,10 +1197,22 @@ def _emit_composite_codec(
         class_label=class_label,
         reserved={"__init__", "reset", "fields", "_fields"},
     )
+    access = "writable encoder" if encoder else "read-only decoder"
+    composite_description = _description_or_default(
+        type_def.description,
+        f"Generated SBE composite `{type_def.name}`.",
+    )
+    composite_length = _resolve_type(schema, type_def.name).encoded_length
+    composite_doc = (
+        f"{composite_description}\n\nThis is a reusable {access} flyweight over "
+        f"caller-owned storage; encoded length {composite_length} bytes."
+    )
 
     lines = [
         f"class {class_label}:",
+        f"    {composite_doc!r}",
         "    def __init__(self, buffer, offset=0, acting_version=SCHEMA_VERSION):",
+        f"        \"\"\"Bind this composite {access} to `buffer` at `offset`.\"\"\"",
         f"        self.buffer = to_memoryview(buffer, writable={str(encoder)})",
         "        self.offset = offset",
         "        self.acting_version = acting_version",
@@ -956,6 +1220,7 @@ def _emit_composite_codec(
         *[f"        self.{attr} = None" for attr in cache_attrs],
         "",
         "    def reset(self, buffer, offset=0, acting_version=SCHEMA_VERSION):",
+        f"        \"\"\"Rebind this composite {access} and return it for reuse.\"\"\"",
         f"        self.buffer = to_memoryview(buffer, writable={str(encoder)})",
         "        self.offset = offset",
         "        self.acting_version = acting_version",
@@ -971,6 +1236,8 @@ def _emit_composite_codec(
             resolved_len = resolved.length * member_len
             _emit_primitive_array_accessor(
                 lines,
+                field=field,
+                type_name=type_name,
                 method=_method_name(name),
                 offset_expr=f"self.offset + {member_offset}",
                 primitive_type=resolved.primitive_type or "uint8",
@@ -1027,14 +1294,29 @@ def _emit_message_codec(
     else:
         reserved.update({"wrap"})
     _assert_no_method_collisions(method_names, class_label=class_label, reserved=reserved)
+    fixed_block_length = (
+        layout.block_length if message.block_length == 0 else message.block_length
+    )
+    message_description = _description_or_default(
+        message.description,
+        f"Generated SBE message `{message.name}`.",
+    )
+    direction = "encoder" if encoder else "decoder"
+    message_doc = (
+        f"{message_description}\n\nReusable zero-copy {direction} flyweight. "
+        f"Template ID {message.id}; schema ID {schema.id}; schema version {schema.version}; "
+        f"fixed block length {fixed_block_length} bytes.\n\nFixed fields support random "
+        "access. Repeating groups and variable data share a cursor and must be consumed "
+        "in schema order."
+    )
 
     lines = [
         f"class {class_label}:",
+        f"    {message_doc!r}",
         f"    TEMPLATE_ID = {message.id}",
         f"    SCHEMA_ID = {schema.id}",
         f"    SCHEMA_VERSION = {schema.version}",
-        "    BLOCK_LENGTH = "
-        f"{layout.block_length if message.block_length == 0 else message.block_length}",
+        f"    BLOCK_LENGTH = {fixed_block_length}",
         "",
     ]
     if encoder:
@@ -1042,13 +1324,16 @@ def _emit_message_codec(
             [
                 "    @classmethod",
                 "    def wrap_and_apply_header(cls, buffer, offset=0):",
-                "        header = MessageHeaderEncoder(buffer, offset, cls.SCHEMA_VERSION)",
+                "        \"\"\"Write the SBE header and return an encoder over `buffer`.\"\"\"",
+                "        target = to_memoryview(buffer, writable=True)",
+                f"        ensure_capacity(target, offset, {header_size} + cls.BLOCK_LENGTH)",
+                "        header = MessageHeaderEncoder(target, offset, cls.SCHEMA_VERSION)",
                 "        header.blockLength_set(cls.BLOCK_LENGTH)",
                 "        header.templateId_set(cls.TEMPLATE_ID)",
                 "        header.schemaId_set(cls.SCHEMA_ID)",
                 "        header.version_set(cls.SCHEMA_VERSION)",
                 "        return cls(",
-                f"            buffer, offset + {header_size}, cls.BLOCK_LENGTH,",
+                f"            target, offset + {header_size}, cls.BLOCK_LENGTH,",
                 "            cls.SCHEMA_VERSION",
                 "        )",
                 "",
@@ -1062,8 +1347,21 @@ def _emit_message_codec(
                 "        cls, buffer, offset=0, *, with_header=True,",
                 "        acting_block_length=None, acting_version=None",
                 "    ):",
+                "        \"\"\"Return a decoder, validating the SBE header by default.\"\"\"",
                 "        if with_header:",
                 "            header = MessageHeaderDecoder(buffer, offset, cls.SCHEMA_VERSION)",
+                "            template_id = int(header.templateId())",
+                "            schema_id = int(header.schemaId())",
+                "            if template_id != cls.TEMPLATE_ID:",
+                "                raise HeaderValidationError(",
+                "                    f'wrong template id: expected {cls.TEMPLATE_ID}, '",
+                "                    f'got {template_id}'",
+                "                )",
+                "            if schema_id != cls.SCHEMA_ID:",
+                "                raise HeaderValidationError(",
+                "                    f'wrong schema id: expected {cls.SCHEMA_ID}, '",
+                "                    f'got {schema_id}'",
+                "                )",
                 "            if acting_block_length is None:",
                 "                acting_block_length = int(header.blockLength())",
                 "            if acting_version is None:",
@@ -1083,6 +1381,7 @@ def _emit_message_codec(
     lines.extend(
         [
             "    def __init__(self, buffer, offset=0, acting_block_length=0, acting_version=0):",
+            f"        \"\"\"Bind this message {direction} to caller-owned `buffer`.\"\"\"",
             f"        self.buffer = to_memoryview(buffer, writable={str(encoder)})",
             "        self.offset = offset",
             "        self.acting_block_length = int(acting_block_length)",
@@ -1092,6 +1391,7 @@ def _emit_message_codec(
             *[f"        self.{attr} = None" for attr in cache_attrs],
             "",
             "    def rewind(self):",
+            "        \"\"\"Reset the shared cursor to the fixed-block end.\"\"\"",
             "        self.position_ptr.value = self.offset + self.acting_block_length",
             "        return self.position_ptr.value",
             "",
@@ -1136,6 +1436,13 @@ def _emit_message_codec(
             group_meta = _field_meta(schema, field, schema.types_by_name[field.type_name])
             if encoder:
                 lines.append(f"    def {method}_begin(self, count):")
+                _append_docstring(
+                    lines,
+                    f"Begin `{field.name}` with `count` entries and return its reusable "
+                    f"encoder iterator.\n\n"
+                    f"{_field_context(field, field.type_name, group_meta)}\n\n"
+                    "Writing or iterating entries advances the shared message cursor.",
+                )
                 if group_meta.since_version > 0:
                     lines.append(f"        if self.acting_version < {group_meta.since_version}:")
                     lines.append(
@@ -1145,12 +1452,19 @@ def _emit_message_codec(
                 lines.append("        if BOUNDS_CHECKS_ENABLED:")
                 lines.append(f"            ensure_capacity(self.buffer, position, {dim_size})")
                 lines.append(
-                    f"        {dim_block_struct}.pack_into(self.buffer, position, "
+                    f"        encoded_block_length = {dim_block_struct}.pack("
                     f"{child_layout.block_length})"
                 )
                 lines.append(
-                    f"        {dim_count_struct}.pack_into("
-                    f"self.buffer, position + {PRIMITIVE_SIZE[dim_block_type]}, count)"
+                    f"        encoded_count = {dim_count_struct}.pack(count)"
+                )
+                lines.append(
+                    f"        self.buffer[position:position + "
+                    f"{PRIMITIVE_SIZE[dim_block_type]}] = encoded_block_length"
+                )
+                lines.append(
+                    f"        self.buffer[position + {PRIMITIVE_SIZE[dim_block_type]}:"
+                    f"position + {dim_size}] = encoded_count"
                 )
                 lines.append(f"        self.position_ptr.value = position + {dim_size}")
                 lines.append(f"        cached = self.{cache_attr}")
@@ -1169,6 +1483,13 @@ def _emit_message_codec(
                 lines.append("")
             else:
                 lines.append(f"    def {method}(self):")
+                _append_docstring(
+                    lines,
+                    f"Return the reusable decoder iterator for `{field.name}` and advance "
+                    f"the shared cursor.\n\n"
+                    f"{_field_context(field, field.type_name, group_meta)}\n\n"
+                    "Consume each entry before advancing; entry flyweights are reused.",
+                )
                 if group_meta.since_version > 0:
                     lines.append(f"        if self.acting_version < {group_meta.since_version}:")
                     lines.append(
@@ -1221,26 +1542,36 @@ def _emit_message_codec(
 
 
 def emit_module(
-    schema: SchemaDef,
+    ir: IrSchema,
     module_name: str,
     *,
     pythonic_properties: bool = False,
 ) -> str:
-    """Emit generated Python module text for a parsed schema."""
+    """Emit generated Python module text from canonical IR."""
 
+    schema = schema_view_from_ir(ir)
     header_type = schema.types_by_name[schema.header_type]
     header_size = _resolve_type(schema, schema.header_type).encoded_length
+    module_doc = (
+        f"Generated SBE codecs for package `{schema.package_name}`.\n\n"
+        f"Schema ID {schema.id}; schema version {schema.version}; byte order "
+        f"`{schema.byte_order}`. Generated by pysbe from canonical IR; do not edit "
+        "this file by hand."
+    )
     parts = [
-        '"""Generated by pysbe codegen (Phase 5)."""',
+        repr(module_doc),
         "",
         "from __future__ import annotations",
         "",
+        "from enum import IntEnum, IntFlag",
         "import struct",
+        "from typing import Self",
         "",
         "import numpy as np",
         "",
         "from pysbe.runtime import (",
         "    BOUNDS_CHECKS_ENABLED,",
+        "    HeaderValidationError,",
         "    PositionPointer,",
         "    ensure_capacity,",
         "    read_vardata_fast,",

@@ -179,7 +179,9 @@ def test_parse_schema_parses_inline_composite_members(tmp_path: Path) -> None:
     assert parsed.types_by_name["Comp.qty"].kind == "type"
 
 
-def test_parse_schema_enforces_symbolic_names_when_validate_enabled(tmp_path: Path) -> None:
+def test_parse_schema_reports_symbolic_name_warning_when_validate_enabled(
+    tmp_path: Path,
+) -> None:
     schema = _write_schema(
         tmp_path,
         f"""
@@ -195,8 +197,16 @@ def test_parse_schema_enforces_symbolic_names_when_validate_enabled(tmp_path: Pa
         """,
     )
 
+    parsed = parse_schema(schema, validate=True, suppress_warnings=True)
+    assert any("symbolicName pattern" in warning for warning in parsed.warnings)
+
     with pytest.raises(ValidationError, match="symbolicName pattern"):
-        parse_schema(schema, validate=True, suppress_warnings=True)
+        parse_schema(
+            schema,
+            validate=True,
+            warnings_fatal=True,
+            suppress_warnings=True,
+        )
 
 
 def test_parse_schema_relaxes_symbolic_name_check_when_validate_disabled(tmp_path: Path) -> None:

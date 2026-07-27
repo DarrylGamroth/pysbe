@@ -63,7 +63,11 @@ def test_phase5_groups_vardata_and_version_gating(tmp_path: Path) -> None:
         encoding="utf-8",
     )
 
-    artifact = generate(schema_path=schema_path, output_dir=tmp_path)
+    # This intentionally models an acting version older than a future field and is
+    # therefore outside SbeTool's default semantic validation contract.
+    artifact = generate(
+        schema_path=schema_path, output_dir=tmp_path, validate=False
+    )
     module = _load_module(artifact.output_path, "generated_phase5")
 
     buffer = bytearray(1024)
