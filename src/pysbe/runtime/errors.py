@@ -15,3 +15,7 @@ class BufferBoundsError(SbeRuntimeError, IndexError):
 
 class CursorStateError(SbeRuntimeError):
     """Raised when flyweight/group cursor state is invalid."""
+
+
+class HeaderValidationError(SbeRuntimeError, ValueError):
+    """Raised when a message header does not identify the expected schema/template."""

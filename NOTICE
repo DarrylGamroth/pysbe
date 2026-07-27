@@ -1,0 +1,20 @@
+pysbe
+Copyright 2026 Rubus Technologies Inc.
+
+This product is licensed under the Apache License, Version 2.0.
+See the LICENSE file distributed with this work.
+
+pysbe implements the FIX Simple Binary Encoding specification and was developed
+with reference to the Simple Binary Encoding project originally authored and
+maintained by Real Logic Limited and its contributors:
+
+    https://github.com/aeron-io/simple-binary-encoding
+    Copyright 2013-2025 Real Logic Limited.
+
+The Simple Binary Encoding project is separately licensed under the Apache
+License, Version 2.0. SbeTool and its source code are not bundled with pysbe.
+
+The FIX Simple Binary Encoding specification is maintained by FIX Protocol
+Limited:
+
+    https://github.com/FIXTradingCommunity/fix-simple-binary-encoding

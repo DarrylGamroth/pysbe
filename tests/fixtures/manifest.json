@@ -1,4 +1,8 @@
 {
   "java": [],
-  "schemas": []
+  "schemas": [
+    "java-interop.xml",
+    "java-primitives-big-endian.xml",
+    "java-wire-matrix.xml"
+  ]
 }

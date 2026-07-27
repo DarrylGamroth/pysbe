@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import struct
 from functools import cache
-from typing import cast
 
 import numpy as np
 import numpy.typing as npt
@@ -89,11 +88,16 @@ def read_primitive(
 ) -> int | float:
     """Read a primitive value from buffer."""
 
-    view = to_memoryview(buffer, writable=False)
+    if isinstance(buffer, memoryview):
+        if buffer.ndim == 1 and buffer.itemsize == 1 and buffer.format == "B":
+            view = buffer
+        else:
+            view = buffer.cast("B")
+    else:
+        view = to_memoryview(buffer, writable=False)
     struct_view = _primitive_struct(primitive_type, byte_order)
     ensure_capacity(view, offset, struct_view.size)
-    value = struct_view.unpack_from(view, offset)[0]
-    return cast(int | float, value)
+    return struct_view.unpack_from(view, offset)[0]  # type: ignore[no-any-return]
 
 
 def write_primitive(
@@ -106,10 +110,30 @@ def write_primitive(
 ) -> None:
     """Write a primitive value into buffer."""
 
-    view = to_memoryview(buffer, writable=True)
+    if isinstance(buffer, memoryview):
+        if buffer.ndim == 1 and buffer.itemsize == 1 and buffer.format == "B":
+            view = buffer
+        else:
+            view = buffer.cast("B")
+        if view.readonly:
+            raise BufferTypeError("buffer is read-only, writable buffer required")
+    else:
+        view = to_memoryview(buffer, writable=True)
     struct_view = _primitive_struct(primitive_type, byte_order)
     ensure_capacity(view, offset, struct_view.size)
     struct_view.pack_into(view, offset, value)
+
+
+@cache
+def _array_dtype(primitive_type: str, byte_order: str) -> np.dtype[np.generic]:
+    primitive_dtype = NUMPY_DTYPES.get(primitive_type)
+    if primitive_dtype is None:
+        raise BufferTypeError(f"unsupported primitive type: {primitive_type!r}")
+    if byte_order == "littleEndian":
+        return primitive_dtype.newbyteorder("<")
+    if byte_order == "bigEndian":
+        return primitive_dtype.newbyteorder(">")
+    raise BufferTypeError(f"unsupported byte order: {byte_order!r}")
 
 
 def view_primitive_array(
@@ -126,21 +150,11 @@ def view_primitive_array(
     if length < 0:
         raise BufferTypeError("array length must be non-negative")
     view = to_memoryview(buffer, writable=writable)
-    primitive_dtype = NUMPY_DTYPES.get(primitive_type)
-    if primitive_dtype is None:
-        raise BufferTypeError(f"unsupported primitive type: {primitive_type!r}")
-
     size = primitive_size(primitive_type) * length
     ensure_capacity(view, offset, size)
-
-    if byte_order == "littleEndian":
-        dtype = primitive_dtype.newbyteorder("<")
-    elif byte_order == "bigEndian":
-        dtype = primitive_dtype.newbyteorder(">")
-    else:
-        raise BufferTypeError(f"unsupported byte order: {byte_order!r}")
-
-    result = np.frombuffer(view, dtype=dtype, count=length, offset=offset)
+    result = np.frombuffer(
+        view, dtype=_array_dtype(primitive_type, byte_order), count=length, offset=offset
+    )
     if writable and not result.flags["WRITEABLE"]:
         raise BufferTypeError("buffer is read-only, writable array required")
     return result

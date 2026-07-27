@@ -1,17 +1,20 @@
 # Benchmarks
 
-Phase 7 benchmark harness for pysbe codegen/runtime.
+Microbenchmark harness for generated `pysbe` codecs and runtime paths.
 
-## Run Benchmarks
+## Run
 
 ```bash
 source .venv/bin/activate
 python benchmarks/run_benchmarks.py
+# Optional: include allocation counters (slower)
+python benchmarks/run_benchmarks.py --measure-allocations
 ```
 
 Writes `benchmarks/results/latest.json`.
+The report includes `setup` timings (generation/import/initial encode) separate from timed scenarios.
 
-## Check Regressions
+## Regression Check
 
 ```bash
 source .venv/bin/activate
@@ -26,6 +29,6 @@ Exit codes:
 - `1`: regression detected
 - `2`: missing report/baseline
 
-## CI Guardrail Suggestion
+## CI Usage
 
-Use the two commands above in CI and fail build on non-zero from `check_perf_regression.py`.
+Run both commands and fail on non-zero exit from `check_perf_regression.py`.

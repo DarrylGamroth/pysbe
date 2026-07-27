@@ -7,7 +7,7 @@ from pysbe.fixtures import (
     list_fixtures,
     sync_fixture_manifest,
 )
-from pysbe.generate import GeneratedArtifact, generate, generate_ir_file
+from pysbe.generate import GeneratedArtifact, generate, generate_from_sbeir, generate_ir_file
 from pysbe.interop import (
     DEFAULT_JAVA_INTEROP_VALUES,
     JavaInteropUnavailable,
@@ -17,14 +17,17 @@ from pysbe.interop import (
 )
 from pysbe.ir import (
     Encoding,
+    IrDecodeError,
     IrSchema,
     IrToken,
     Presence,
     PrimitiveType,
+    PrimitiveValue,
     Signal,
     collect_fields,
     collect_groups,
     collect_var_data,
+    decode_ir,
     generate_ir,
 )
 from pysbe.parser import (
@@ -45,6 +48,7 @@ from pysbe.runtime import (
     CursorStateError,
     Flyweight,
     GroupFlyweight,
+    HeaderValidationError,
     MessageFlyweight,
     PositionPointer,
     SbeRuntimeError,
@@ -65,17 +69,20 @@ __all__ = [
     "DEFAULT_JAVA_INTEROP_VALUES",
     "EnumValueDef",
     "Encoding",
+    "IrDecodeError",
     "JavaInteropUnavailable",
     "FieldDef",
     "Flyweight",
     "GeneratedArtifact",
     "GroupFlyweight",
+    "HeaderValidationError",
     "IrSchema",
     "IrToken",
     "MessageDef",
     "MessageFlyweight",
     "Presence",
     "PrimitiveType",
+    "PrimitiveValue",
     "PositionPointer",
     "SbeRuntimeError",
     "SchemaDef",
@@ -88,10 +95,12 @@ __all__ = [
     "collect_fields",
     "collect_groups",
     "collect_var_data",
+    "decode_ir",
     "ensure_fixture_layout",
     "encode_fixture_with_java",
     "find_java_prerequisites",
     "generate",
+    "generate_from_sbeir",
     "generate_ir",
     "generate_ir_file",
     "import_java_fixture",

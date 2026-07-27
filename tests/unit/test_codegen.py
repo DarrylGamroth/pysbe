@@ -209,3 +209,167 @@ def test_generated_optional_scalar_exposes_null_helpers(tmp_path: Path) -> None:
     assert dec.qty() == 65535
     assert dec.qty_is_null()
     assert dec.qty_or_none() is None
+
+
+def test_generated_fields_property_facade_is_opt_in_and_writable(tmp_path: Path) -> None:
+    schema_path = tmp_path / "props.xml"
+    schema_path.write_text(
+        """
+        <sbe:messageSchema xmlns:sbe="http://fixprotocol.io/2016/sbe"
+            package="props"
+            id="23"
+            version="0"
+            byteOrder="littleEndian">
+          <types>
+            <composite name="messageHeader">
+              <type name="blockLength" primitiveType="uint16"/>
+              <type name="templateId" primitiveType="uint16"/>
+              <type name="schemaId" primitiveType="uint16"/>
+              <type name="version" primitiveType="uint16"/>
+            </composite>
+            <composite name="Engine">
+              <type name="capacity" primitiveType="uint16"/>
+              <type name="cylinders" primitiveType="uint8"/>
+            </composite>
+          </types>
+          <sbe:message name="M" id="1">
+            <field name="seqNum" id="1" type="uint64"/>
+            <field name="constValue" id="2" type="uint16" presence="constant" value="7"/>
+            <field name="engine" id="3" type="Engine"/>
+          </sbe:message>
+        </sbe:messageSchema>
+        """.strip(),
+        encoding="utf-8",
+    )
+
+    artifact = generate(
+        schema_path=schema_path,
+        output_dir=tmp_path,
+        pythonic_properties=True,
+    )
+    module = _load_module(artifact.output_path, "generated_props")
+
+    buffer = bytearray(128)
+    enc = module.MEncoder.wrap_and_apply_header(buffer, 0)
+    enc.fields.seqNum = 4321
+    engine = enc.engine()
+    engine.fields.capacity = 1800
+    engine.fields.cylinders = 4
+    with pytest.raises(AttributeError):
+        enc.fields.constValue = 8
+
+    dec = module.MDecoder.wrap(buffer, 0)
+    assert dec.fields.seqNum == 4321
+    assert dec.fields.constValue == 7
+    engine_dec = dec.engine()
+    assert engine_dec.fields.capacity == 1800
+    assert engine_dec.fields.cylinders == 4
+
+
+def test_fields_property_name_collision_rejected_when_enabled(tmp_path: Path) -> None:
+    schema_path = tmp_path / "collision_fields.xml"
+    schema_path.write_text(
+        """
+        <sbe:messageSchema xmlns:sbe="http://fixprotocol.io/2016/sbe"
+            package="collision"
+            id="1"
+            version="0">
+          <types>
+            <composite name="messageHeader">
+              <type name="blockLength" primitiveType="uint16"/>
+              <type name="templateId" primitiveType="uint16"/>
+              <type name="schemaId" primitiveType="uint16"/>
+              <type name="version" primitiveType="uint16"/>
+            </composite>
+          </types>
+          <sbe:message name="M" id="1">
+            <field name="fields" id="1" type="uint32"/>
+          </sbe:message>
+        </sbe:messageSchema>
+        """.strip(),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="duplicate generated method name"):
+        generate(schema_path=schema_path, output_dir=tmp_path, pythonic_properties=True)
+
+
+def test_generated_default_accessors_reuse_wrappers(tmp_path: Path) -> None:
+    schema_path = tmp_path / "reuse.xml"
+    schema_path.write_text(
+        """
+        <sbe:messageSchema xmlns:sbe="http://fixprotocol.io/2016/sbe"
+            package="reuse"
+            id="31"
+            version="0"
+            byteOrder="littleEndian">
+          <types>
+            <composite name="messageHeader">
+              <type name="blockLength" primitiveType="uint16"/>
+              <type name="templateId" primitiveType="uint16"/>
+              <type name="schemaId" primitiveType="uint16"/>
+              <type name="version" primitiveType="uint16"/>
+            </composite>
+            <composite name="groupSizeEncoding">
+              <type name="blockLength" primitiveType="uint16"/>
+              <type name="numInGroup" primitiveType="uint16"/>
+            </composite>
+            <composite name="Engine">
+              <type name="capacity" primitiveType="uint16"/>
+            </composite>
+          </types>
+          <sbe:message name="M" id="1">
+            <field name="seqNum" id="1" type="uint64"/>
+            <field name="engine" id="2" type="Engine"/>
+            <group name="legs" id="3">
+              <field name="px" id="1" type="uint32"/>
+            </group>
+          </sbe:message>
+        </sbe:messageSchema>
+        """.strip(),
+        encoding="utf-8",
+    )
+
+    artifact = generate(schema_path=schema_path, output_dir=tmp_path)
+    module = _load_module(artifact.output_path, "generated_reuse")
+
+    buffer = bytearray(256)
+    enc = module.MEncoder.wrap_and_apply_header(buffer, 0)
+    enc.seqNum_set(123)
+
+    # Default accessors reuse cached wrappers.
+    engine_cached_1 = enc.engine()
+    engine_cached_2 = enc.engine()
+    assert engine_cached_1 is engine_cached_2
+
+    before_overflow = buffer[:]
+    with pytest.raises(struct.error):
+        enc.legs_begin(65_536)
+    assert buffer == before_overflow
+
+    legs_cached_1 = enc.legs_begin(1)
+    legs_cached_1.next().px_set(1)
+    enc.rewind()
+    legs_cached_2 = enc.legs_begin(2)
+    assert legs_cached_1 is legs_cached_2
+    legs_cached_2.next().px_set(11)
+    legs_cached_2.next().px_set(22)
+
+    engine_cached_2.capacity_set(777)
+
+    dec = module.MDecoder.wrap(buffer, 0)
+    assert dec.seqNum() == 123
+
+    engine_cached_dec_1 = dec.engine()
+    engine_cached_dec_2 = dec.engine()
+    assert engine_cached_dec_1 is engine_cached_dec_2
+
+    legs_cached_dec_1 = dec.legs()
+    dec.rewind()
+    legs_cached_dec_2 = dec.legs()
+    assert legs_cached_dec_1 is legs_cached_dec_2
+
+    assert engine_cached_dec_2.capacity() == 777
+
+    dec.rewind()
+    assert [entry.px() for entry in dec.legs()] == [11, 22]

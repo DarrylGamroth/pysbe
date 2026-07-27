@@ -72,11 +72,11 @@ class MessageFlyweight(Flyweight):
     def position(self) -> int:
         """Current traversal position."""
 
-        return self.position_ptr.get()
+        return self.position_ptr.value
 
     @position.setter
     def position(self, value: int) -> None:
-        self.position_ptr.set(value)
+        self.position_ptr.value = value
 
     def rewind(self) -> int:
         """Rewind position to start of variable-length region."""
@@ -127,8 +127,8 @@ class GroupFlyweight(Flyweight):
 
         if self.index >= self.count:
             raise CursorStateError("group cursor index >= count")
-        self.offset = self.position_ptr.get()
-        self.position_ptr.advance(self.block_length)
+        self.offset = self.position_ptr.value
+        self.position_ptr.value += self.block_length
         self.index += 1
         return self
 

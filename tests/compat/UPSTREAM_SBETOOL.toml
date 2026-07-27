@@ -1,0 +1,12 @@
+schema_version = 1
+repository = "https://github.com/aeron-io/simple-binary-encoding"
+version = "1.39.0"
+tag = "1.39.0"
+commit = "e773b57cac6b2008ce30dd219a33de49766c6013"
+resource_path = "sbe-tool/src/test/resources"
+fixture_count = 83
+fixture_hash_manifest = "tests/compat/upstream-fixtures.sha256"
+java_version = "17"
+maven_coordinate = "uk.co.real_logic:sbe-all:1.39.0"
+artifact_url = "https://repo1.maven.org/maven2/uk/co/real-logic/sbe-all/1.39.0/sbe-all-1.39.0.jar"
+artifact_sha256 = "5c44ada658c7f02223d9db30ec0b419d31fe2663d9640ec7585feb16b339ef7a"

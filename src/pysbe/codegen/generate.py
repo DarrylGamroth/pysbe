@@ -6,30 +6,31 @@ from pathlib import Path
 
 from pysbe.codegen.emitter import emit_module
 from pysbe.codegen.naming import class_name, sanitize_identifier
-from pysbe.parser import SchemaDef
+from pysbe.ir import IrSchema
 
 
-def module_name_from_schema(schema: SchemaDef) -> str:
-    """Derive generated module name from schema package."""
+def module_name_from_ir(ir: IrSchema) -> str:
+    """Derive generated module name from IR package metadata."""
 
-    if schema.package_name:
-        return class_name(schema.package_name.replace(".", "_"))
+    if ir.package_name:
+        return class_name(ir.package_name.replace(".", "_"))
     return "Schema"
 
 
-def generate_from_schema(
-    schema: SchemaDef,
+def generate_from_ir(
+    ir: IrSchema,
     *,
     output_dir: str | Path,
     module_name: str | None = None,
+    pythonic_properties: bool = False,
     overwrite: bool = False,
 ) -> tuple[str, Path, str]:
-    """Generate Python codec module text and write it to disk."""
+    """Generate Python codec module text from IR and write it to disk."""
 
     if module_name:
         resolved_name = sanitize_identifier(module_name)
     else:
-        resolved_name = module_name_from_schema(schema)
+        resolved_name = module_name_from_ir(ir)
     output_base = Path(output_dir)
     output_base.mkdir(parents=True, exist_ok=True)
     output_path = output_base / f"{resolved_name}.py"
@@ -38,6 +39,6 @@ def generate_from_schema(
             f"Output file already exists: {output_path}. Pass overwrite=True to replace it."
         )
 
-    code = emit_module(schema, resolved_name)
+    code = emit_module(ir, resolved_name, pythonic_properties=pythonic_properties)
     output_path.write_text(code, encoding="utf-8")
     return resolved_name, output_path, code

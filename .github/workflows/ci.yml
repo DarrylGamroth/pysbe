@@ -11,7 +11,8 @@ on:
 
 env:
   JAVA_VERSION: "17"
-  SBE_VERSION: "1.37.1"
+  SBE_VERSION: "1.39.0"
+  SBE_REFERENCE_COMMIT: "e773b57cac6b2008ce30dd219a33de49766c6013"
 
 jobs:
   lint-type-test:
@@ -35,10 +36,14 @@ jobs:
           python -m pip install -U pip
           python -m pip install -e ".[dev]"
 
+      - name: Validate compatibility metadata
+        run: python scripts/check_compat_metadata.py
+
       - name: Lint
-        run: python -m ruff check src tests
+        run: python -m ruff check src tests scripts
 
       - name: Type check
+        if: matrix.python-version == '3.11'
         run: python -m mypy src
 
       - name: Unit tests
@@ -47,9 +52,19 @@ jobs:
   integration-java-interop:
     needs: lint-type-test
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+
+      - name: Check out pinned SbeTool reference fixtures
+        uses: actions/checkout@v4
+        with:
+          repository: aeron-io/simple-binary-encoding
+          ref: ${{ env.SBE_REFERENCE_COMMIT }}
+          path: sbe-reference
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -91,12 +106,69 @@ jobs:
               env_file.write(f"SBE_JAR_PATH={jar_path}\n")
           PY
 
-      - name: Cross-language interop test
-        run: python -m pytest -q tests/integration/test_java_interop.py
+      - name: Complete test suite with coverage
+        env:
+          SBE_REFERENCE_RESOURCES: sbe-reference/sbe-tool/src/test/resources
+        run: |
+          python -m pytest \
+            --cov=pysbe \
+            --cov-report=term-missing \
+            --cov-report=xml:coverage.xml
+
+      - name: Upload coverage to Codecov
+        if: ${{ !cancelled() }}
+        uses: codecov/codecov-action@v5
+        with:
+          files: coverage.xml
+          use_oidc: true
+          fail_ci_if_error: false
+
+      - name: Verify pinned SbeTool acceptance differential
+        run: |
+          python scripts/check_compat_metadata.py
+          python scripts/check_sbetool_compat.py \
+            --resources-dir sbe-reference/sbe-tool/src/test/resources \
+            --sbe-jar "${SBE_JAR_PATH}" \
+            --report artifacts/sbetool-acceptance.json
+
+      - name: Verify exhaustive IR and source-input equivalence
+        run: |
+          python scripts/check_sbetool_ir.py \
+            --resources-dir sbe-reference/sbe-tool/src/test/resources \
+            --sbe-jar "${SBE_JAR_PATH}" \
+            --report artifacts/sbetool-ir.json
+
+      - name: Retain an install-smoke Java IR input
+        run: |
+          mkdir -p artifacts/reference-ir
+          java \
+            --add-opens=java.base/jdk.internal.misc=ALL-UNNAMED \
+            -Dsbe.generate.stubs=false \
+            -Dsbe.generate.ir=true \
+            -Dsbe.output.dir=artifacts/reference-ir \
+            -cp "${SBE_JAR_PATH}" \
+            uk.co.real_logic.sbe.SbeTool \
+            tests/fixtures/schemas/java-wire-matrix.xml
+
+      - name: Upload SbeTool acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbetool-acceptance-${{ github.sha }}
+          path: |
+            artifacts/sbetool-acceptance.json
+            artifacts/sbetool-ir.json
+            artifacts/reference-ir/*.sbeir
+            coverage.xml
+          if-no-files-found: warn
 
   build-dist:
     needs: integration-java-interop
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -104,7 +176,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: ${{ matrix.python-version }}
 
       - name: Build and validate distributions
         run: |
@@ -113,8 +185,69 @@ jobs:
           python -m build --sdist --wheel
           python -m twine check dist/*
 
+      - name: Download retained Java IR input
+        uses: actions/download-artifact@v4
+        with:
+          name: sbetool-acceptance-${{ github.sha }}
+          path: reference-evidence
+
+      - name: Clean wheel install and codec generation smoke test
+        shell: bash
+        run: |
+          python -m venv artifact-venv
+          artifact-venv/bin/python -m pip install dist/*.whl
+          artifact-venv/bin/pysbe --help
+          artifact-venv/bin/pysbe generate \
+            tests/fixtures/schemas/java-wire-matrix.xml \
+            -o artifact-generated
+          reference_ir="$(find reference-evidence -name '*.sbeir' -print -quit)"
+          test -n "${reference_ir}"
+          artifact-venv/bin/pysbe generate \
+            "${reference_ir}" \
+            -o artifact-generated-ir
+          artifact-venv/bin/python -m py_compile artifact-generated/*.py
+          artifact-venv/bin/python -m py_compile artifact-generated-ir/*.py
+
       - name: Upload distributions
         uses: actions/upload-artifact@v4
         with:
-          name: pysbe-dist
+          name: pysbe-dist-py${{ matrix.python-version }}
           path: dist/*
+
+  performance:
+    needs: lint-type-test
+    runs-on: ubuntu-latest
+    env:
+      PERFORMANCE_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install benchmark dependencies
+        run: |
+          python -m pip install -U pip
+          python -m pip install -e ".[dev]"
+      - name: Run live benchmark and regression gate
+        run: |
+          git fetch --depth=1 origin "${PERFORMANCE_BASE_REF}"
+          git worktree add --detach ../pysbe-performance-baseline FETCH_HEAD
+          PYTHONPATH=../pysbe-performance-baseline/src \
+            python benchmarks/run_benchmarks.py \
+              --out artifacts/benchmark-baseline.json
+          PYTHONPATH=src \
+            python benchmarks/run_benchmarks.py \
+              --out artifacts/benchmark.json
+          python scripts/check_perf_regression.py \
+            --baseline artifacts/benchmark-baseline.json \
+            --current artifacts/benchmark.json \
+            --max-regression-factor 1.35
+      - name: Upload benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-${{ github.sha }}
+          path: |
+            artifacts/benchmark-baseline.json
+            artifacts/benchmark.json
+          if-no-files-found: error
