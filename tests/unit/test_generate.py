@@ -39,10 +39,10 @@ def test_generate_writes_placeholder_module(tmp_path: Path) -> None:
     assert "class PingEncoder" in content
     assert "class PingDecoder" in content
     assert "class MessageHeaderEncoder" in content
-    assert "def fields(self):" not in content
+    assert "def fields(self):" in content
 
 
-def test_generate_can_enable_pythonic_properties(tmp_path: Path) -> None:
+def test_legacy_pythonic_properties_false_keeps_property_facade(tmp_path: Path) -> None:
     schema_path = tmp_path / "schema.xml"
     schema_path.write_text(
         """
@@ -71,7 +71,7 @@ def test_generate_can_enable_pythonic_properties(tmp_path: Path) -> None:
     artifact = generate(
         schema_path=schema_path,
         output_dir=output_dir,
-        pythonic_properties=True,
+        pythonic_properties=False,
     )
 
     content = artifact.output_path.read_text(encoding="utf-8")

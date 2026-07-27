@@ -44,10 +44,11 @@ def test_cli_generate(tmp_path: Path) -> None:
     exit_code = main(["generate", str(schema), "-o", str(output_dir)])
 
     assert exit_code == 0
-    assert (output_dir / "Baseline.py").is_file()
+    generated = (output_dir / "Baseline.py").read_text(encoding="utf-8")
+    assert "def fields(self):" in generated
 
 
-def test_cli_generate_with_pythonic_properties(tmp_path: Path) -> None:
+def test_cli_accepts_legacy_pythonic_properties_option(tmp_path: Path) -> None:
     schema = tmp_path / "schema.xml"
     _write_schema(schema)
     output_dir = tmp_path / "generated"

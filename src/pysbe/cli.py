@@ -119,7 +119,7 @@ def build_parser() -> argparse.ArgumentParser:
     generate_parser.add_argument(
         "--pythonic-properties",
         action="store_true",
-        help="Generate optional fields property facade (codec.fields.<name>)",
+        help=argparse.SUPPRESS,
     )
     generate_parser.set_defaults(func=_cmd_generate)
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Generate the lazy scalar `codec.fields` property facade by default where
+  applicable, while keeping method accessors and fluent setters as the canonical
+  SBE API.
+
 ## 0.2.0 — 2026-07-26
 
 - Pin the compatibility authority to SbeTool 1.39.0 and its 83-schema corpus.

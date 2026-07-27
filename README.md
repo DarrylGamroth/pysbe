@@ -32,6 +32,8 @@ Python source.
 - **Zero-copy views**: NumPy fixed arrays and `memoryview` variable data
 - **Typed values**: `IntEnum`, `IntFlag`, raw integer access, type hints, and
   schema-derived docstrings
+- **Hybrid Python API**: Canonical SBE methods with fluent setters plus a lazy
+  scalar `codec.fields` property facade
 - **Strict text handling**: Schema-directed ASCII and UTF-8 conversion without
   silent truncation
 - **Byte order**: Little-endian and big-endian schemas
@@ -270,17 +272,11 @@ Encoders require writable, contiguous storage such as `bytearray`, a writable
 the storage and its lifetime. Use `bytes(...)` only when an owned copy is required
 for a transport or queue.
 
-### Optional property facade
+### Property facade
 
-The method API is the canonical, explicit hot-path interface. Applications that
-prefer properties can request an additional facade:
-
-```bash
-pysbe generate schema.xml \
-  --output-dir generated \
-  --module-name MarketData \
-  --pythonic-properties
-```
+The method API is the canonical, explicit hot-path interface. Generated codecs
+with scalar fixed fields also provide a lazy property facade for applications
+that prefer attribute-style access:
 
 ```python
 encoder.fields.sequence = 1001
@@ -290,9 +286,10 @@ sequence = decoder.fields.sequence
 side = decoder.fields.side
 ```
 
-The facade covers scalar fixed fields. Groups, composites, arrays, and variable
-data retain their explicit accessors because their cursor and view semantics are
-significant.
+The facade object is created only on first access. It covers scalar fixed fields
+and delegates to the same canonical methods. Groups, composites, arrays, and
+variable data retain their explicit accessors because their cursor, wrapper, and
+view semantics are significant.
 
 ## Generation APIs
 
