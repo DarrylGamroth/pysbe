@@ -259,6 +259,7 @@ def _capture_types(tokens: list[IrToken], output: dict[str, list[IrToken]]) -> N
 def decode_ir(source: str | Path | bytes | bytearray | memoryview) -> IrSchema:
     """Decode a Java ``.sbeir`` file or bytes into :class:`IrSchema`."""
 
+    data: bytes | bytearray | memoryview
     if isinstance(source, (str, Path)):
         data = Path(source).read_bytes()
     else:

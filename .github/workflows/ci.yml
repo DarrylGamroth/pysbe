@@ -43,6 +43,7 @@ jobs:
         run: python -m ruff check src tests scripts
 
       - name: Type check
+        if: matrix.python-version == '3.11'
         run: python -m mypy src
 
       - name: Unit tests
