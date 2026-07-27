@@ -1,13 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 — 2026-07-26
 
 - Generate the lazy scalar `codec.fields` property facade by default where
   applicable, while keeping method accessors and fluent setters as the canonical
   SBE API.
-
-## 0.2.0 — 2026-07-26
-
 - Pin the compatibility authority to SbeTool 1.39.0 and its 83-schema corpus.
 - Match all 83 default XML acceptance decisions and all 70 accepted IR streams.
 - Add safe Java `.sbeir` decoding and a single IR-driven code-generation path.
