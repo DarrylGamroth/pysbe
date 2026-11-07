@@ -152,7 +152,7 @@ jobs:
 
       - name: Upload SbeTool acceptance evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: sbetool-acceptance-${{ github.sha }}
           path: |
@@ -209,7 +209,7 @@ jobs:
           artifact-venv/bin/python -m py_compile artifact-generated-ir/*.py
 
       - name: Upload distributions
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pysbe-dist-py${{ matrix.python-version }}
           path: dist/*
@@ -244,7 +244,7 @@ jobs:
             --max-regression-factor 1.35
       - name: Upload benchmark evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: benchmark-${{ github.sha }}
           path: |
